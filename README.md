@@ -113,12 +113,28 @@ GOOGLE_AI_API_KEY=your_gemini_api_key_here
 GOOGLE_APPLICATION_CREDENTIALS=/path/to/your/service-account.json
 # Windows format:
 GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\your\service-account.json
+
+# TRS Validation (Optional) - Download from Google Drive link
+TRS_CODE_COMPLETE=/path/to/trs_data/TRS_CODE_COMPLETE.json
+TRS_CODE_WITHOUT=/path/to/trs_data/TRS_CODE_WITHOUT.json
+COUNTIES_JSON_PATH=counties_list.json  # Already included in repo
 ```
 
 #### Getting API Keys
 
 - **Gemini AI**: Get your key from [Google AI Studio](https://aistudio.google.com/app/apikey)
 - **Google Vision** (optional): Set up [Google Cloud Vision API](https://cloud.google.com/vision/docs/setup) with service account authentication
+
+#### TRS Validation Files (Optional)
+
+For enhanced TRS (Township, Range, Section) validation:
+
+- **TRS Dictionaries**: Download from [Google Drive](https://drive.google.com/drive/folders/1mjf5FVElsPfVpnCAWSAHHQ-ucRX-ini1?usp=sharing)
+  - `TRS_CODE_COMPLETE.json` - Complete TRS validation database
+  - `TRS_CODE_WITHOUT.json` - TRS validation without sections
+- **Counties File**: `counties_list.json` (already included in repository)
+
+**Benefits**: Automatic direction discovery, fast validation, multi-county support
 
 ### 4. Basic Usage
 
@@ -267,9 +283,7 @@ python -m deed_ocr -i .\pdf_folder -o .\results --stage-2
 | `--dpi` | | Image resolution (200-600) | `300` |
 | `--high-accuracy` | | Enable high-accuracy mode | `False` |
 | `--stage-2` | | Batch processing with combined outputs | `False` |
-| `--geodatabase-path` | | Path to PLSS geodatabase for TRS validation | *Optional* |
-| `--counties-json-path` | | Path to counties JSON file for TRS validation | *Optional* |
-| `--disable-trs-validation` | | Disable TRS validation | `False` |
+| `--disable-trs-validation` | | Disable TRS validation (enabled by default if TRS_CODE_* env vars set) | `False` |
 | `--verbose` | `-v` | Enable debug logging | `False` |
 
 ## 🎯 High-Accuracy Mode
@@ -327,7 +341,7 @@ Stage-2 automatically:
 2. ✅ **Creates separate folders** for each PDF's individual results  
 3. ✅ **Generates Index_Output.xlsx** - Combined data from all processed PDFs
 4. ✅ **Creates doc_texts/ folder** - All full_text.txt files renamed with document identifiers
-5. ✅ **Uses optimized batch processing** - Loads geodatabase once for all files
+5. ✅ **Uses optimized batch processing** - Loads TRS dictionaries once for all files
 
 ### Stage-2 Output Structure
 ```
@@ -377,7 +391,7 @@ python -m deed_ocr -i .\pdf_folder -o .\results --stage-2
 - **🎯 High-Accuracy Mode**: Automatically enabled for best results
 - **📊 Combined Excel Output**: All extracted data merged into Index_Output.xlsx
 - **📝 Text File Collection**: All full_text.txt files collected and renamed systematically
-- **⚡ Optimized Performance**: Geodatabase loaded once for all files (when TRS validation enabled)
+- **⚡ Optimized Performance**: TRS dictionaries loaded once for all files (when TRS validation enabled)
 - **🔧 Automatic Configuration**: Optimal settings applied automatically
 
 ### When to Use Stage-2
@@ -432,41 +446,46 @@ python -m deed_ocr -i deed.pdf -o .\results --model gemini-2.5-pro-preview-06-05
 
 ## 🗺️ TRS Validation
 
-Validate extracted Township, Range, and Section details against the official PLSS (Public Land Survey System) geodatabase to ensure accuracy.
+Validate extracted Township, Range, and Section details against pre-processed TRS code dictionaries to ensure accuracy and automatically fill in missing direction information.
 
 ### Features
-- ✅ Validates Township/Range combinations against PLSS data
+- ✅ Validates Township/Range combinations against TRS code dictionaries
 - ✅ Validates Section numbers within townships
+- ✅ **Automatically fills missing directions** (N/S for Township, E/W for Range)
 - ✅ **Handles multiple counties** (e.g., "Weld, Morgan County")
 - ✅ Generates Excel reports with validation results
 - ✅ Integrated into the main workflow
-
-### Requirements
-```bash
-# Install GeoPandas for TRS validation (optional)
-pip install geopandas>=0.14.0
-```
+- ✅ **Fast validation** using cached dictionary lookups
 
 ### Setup
 
-#### 1. Download PLSS Geodatabase
+#### 1. Download TRS Code Dictionaries
 
-Download the official PLSS geodatabase from BLM:
+Download the pre-processed TRS code dictionaries from our Google Drive:
 
-**Download Link:** https://gbp-blm-egis.hub.arcgis.com/datasets/283939812bc34c11bad695a1c8152faf/about
+**Download Link:** https://drive.google.com/drive/u/0/folders/1mjf5FVElsPfVpnCAWSAHHQ-ucRX-ini1
 
-1. Click "Download" on the webpage
-2. Extract the downloaded file
-3. Locate the `ilmocplss.gdb` folder
-4. Place it in your desired location (e.g., `/path/to/geodata/ilmocplss.gdb`)
+1. Download both dictionary files:
+   - `TRS_CODE_COMPLETE.json` - For validation with sections
+   - `TRS_CODE_WITHOUT.json` - For validation without sections
+2. Place them in your desired location (e.g., `/path/to/trs_data/`)
 
 #### 2. Configure Environment Variables
 
 Add TRS validation paths to your `.env` file:
 ```bash
 # Add to .env file
-GEODATABASE_PATH=/path/to/geodata/ilmocplss.gdb
+TRS_CODE_COMPLETE=/path/to/trs_data/TRS_CODE_COMPLETE.json
+TRS_CODE_WITHOUT=/path/to/trs_data/TRS_CODE_WITHOUT.json
 COUNTIES_JSON_PATH=counties_list.json  # Already included in repo root
+```
+
+**Windows example:**
+```bash
+# Windows paths in .env file
+TRS_CODE_COMPLETE=C:\path\to\trs_data\TRS_CODE_COMPLETE.json
+TRS_CODE_WITHOUT=C:\path\to\trs_data\TRS_CODE_WITHOUT.json
+COUNTIES_JSON_PATH=counties_list.json
 ```
 
 **Note:** The `counties_list.json` file is already included in the repository root directory.
@@ -475,31 +494,53 @@ COUNTIES_JSON_PATH=counties_list.json  # Already included in repo root
 
 **Linux/macOS:**
 ```bash
-# TRS validation automatically enabled if GEODATABASE_PATH is set
+# TRS validation automatically enabled if TRS_CODE_* paths are set
 python -m deed_ocr -i deed.pdf -o ./results
 
-# Or specify paths directly (overrides environment variables)
-python -m deed_ocr -i deed.pdf -o ./results --geodatabase-path /path/to/plss.gdb
+# Process with TRS validation enabled (high-accuracy recommended)
+python -m deed_ocr -i deed.pdf -o ./results --high-accuracy
 ```
 
 **Windows:**
 ```cmd
-# TRS validation automatically enabled if GEODATABASE_PATH is set
+# TRS validation automatically enabled if TRS_CODE_* paths are set
 python -m deed_ocr -i deed.pdf -o .\results
 
-# Or specify paths directly (overrides environment variables)
-python -m deed_ocr -i deed.pdf -o .\results --geodatabase-path C:\path\to\plss.gdb
+# Process with TRS validation enabled (high-accuracy recommended)
+python -m deed_ocr -i deed.pdf -o .\results --high-accuracy
 ```
 
+### Advanced TRS Features
+
+#### Automatic Direction Discovery
+The TRS validator can automatically discover missing directions:
+
+- **Input:** `Township: "8", Range: "56"` (missing directions)
+- **Output:** `Township: "8N", Range: "56W"` (directions found and filled)
+
+#### Multi-County Support
+Handles documents spanning multiple counties:
+
+- **Input:** `County: "Weld, Morgan County"`  
+- **Processing:** Creates separate validation entries for each county
+- **Output:** Individual validation results for "Weld" and "Morgan"
+
 ### Output
-When TRS validation is enabled, an additional file is created:
+When TRS validation is enabled, additional files are created:
 ```
 {pdf_name}/
 ├── final_result.json
 ├── final_result.xlsx
-├── trs_validation.xlsx    ← TRS validation results
+├── trs_validation.xlsx    ← TRS validation results with direction discovery
 └── ...
 ```
+
+**TRS Validation Output Contains:**
+- ✅ Validation status for each TRS entry
+- ✅ Automatically discovered directions (N/S for Township, E/W for Range)  
+- ✅ PLSSID codes for valid entries
+- ✅ Multi-county validation results
+- ✅ Detailed log messages explaining validation process
 
 📖 **For detailed TRS validation documentation, see [docs/TRS_VALIDATION_README.md](docs/TRS_VALIDATION_README.md)**
 
@@ -710,6 +751,35 @@ Solutions:
 - Use full Windows path: GOOGLE_APPLICATION_CREDENTIALS=C:\Users\YourName\path\to\service-account.json
 - Avoid spaces in path or use quotes: GOOGLE_APPLICATION_CREDENTIALS="C:\Program Files\My App\service-account.json"
 - Use forward slashes: GOOGLE_APPLICATION_CREDENTIALS=C:/Users/YourName/path/to/service-account.json
+```
+
+### TRS Validation Issues
+
+**❌ TRS Dictionaries Not Found**
+```
+Warning: TRS_CODE_COMPLETE file not found
+Solutions:
+- Download TRS dictionaries from Google Drive: https://drive.google.com/drive/u/0/folders/1mjf5FVElsPfVpnCAWSAHHQ-ucRX-ini1
+- Check file paths in .env: TRS_CODE_COMPLETE and TRS_CODE_WITHOUT
+- Ensure files are named exactly: TRS_CODE_COMPLETE.json and TRS_CODE_WITHOUT.json
+```
+
+**❌ TRS Validation Disabled**
+```
+Info: TRS validation will be disabled
+Solutions:
+- Verify TRS dictionary files exist and paths are correct in .env
+- Check counties_list.json exists in repository root
+- Ensure JSON files are valid format (not corrupted)
+```
+
+**❌ Counties File Not Found**
+```
+Warning: Counties JSON file not found
+Solutions:
+- The counties_list.json file should be in the repository root directory
+- Download from repository if missing
+- Set COUNTIES_JSON_PATH=counties_list.json in .env file
 ```
 
 ### Debug Mode
