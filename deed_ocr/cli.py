@@ -117,10 +117,16 @@ def find_pdf_files(input_path: Path, recursive: bool = False) -> List[Path]:
     "--verbose", "-v", is_flag=True, help="Enable verbose logging"
 )
 @click.option(
-    "--geodatabase-path",
+    "--trs-code-complete-path",
     type=click.Path(path_type=Path),
-    default=lambda: Path(os.getenv("GEODATABASE_PATH", "")) if os.getenv("GEODATABASE_PATH") else None,
-    help="Path to PLSS geodatabase file (.gdb) for TRS validation (default: GEODATABASE_PATH env var)",
+    default=lambda: Path(os.getenv("TRS_CODE_COMPLETE", "")) if os.getenv("TRS_CODE_COMPLETE") else None,
+    help="Path to TRS_CODE_COMPLETE dictionary JSON file for TRS validation (default: TRS_CODE_COMPLETE env var)",
+)
+@click.option(
+    "--trs-code-without-path",
+    type=click.Path(path_type=Path),
+    default=lambda: Path(os.getenv("TRS_CODE_WITHOUT", "")) if os.getenv("TRS_CODE_WITHOUT") else None,
+    help="Path to TRS_CODE_WITHOUT dictionary JSON file for TRS validation (default: TRS_CODE_WITHOUT env var)",
 )
 @click.option(
     "--counties-json-path",
@@ -131,7 +137,7 @@ def find_pdf_files(input_path: Path, recursive: bool = False) -> List[Path]:
 @click.option(
     "--disable-trs-validation",
     is_flag=True,
-    help="Disable TRS validation (enabled by default if geodatabase provided)",
+    help="Disable TRS validation (enabled by default if TRS dictionaries provided)",
 )
 @click.option(
     "--stage-2",
@@ -153,7 +159,8 @@ def main(
     separate_folders: bool,
     continue_on_error: bool,
     verbose: bool,
-    geodatabase_path: Path,
+    trs_code_complete_path: Path,
+    trs_code_without_path: Path,
     counties_json_path: Path,
     disable_trs_validation: bool,
     stage_2: bool,
@@ -164,8 +171,8 @@ def main(
     This tool processes scanned deed PDFs to:
     1. Convert PDF pages to high-resolution images
     2. Extract text and structured data using AI OCR engines
-    3. Identify and extract legal descriptions
-    4. Output structured JSON with page-level results
+    3. Identify and extract legal descriptions, including TRS validation
+    4. Output structured JSON and Excel files with page-level results
     
     INPUT can be either:
     - A single PDF file: --input deed.pdf
@@ -175,8 +182,15 @@ def main(
     • 'gemini': Direct image-to-structure using Gemini AI (faster, less control)
     • 'vision-gemini': Google Vision API + Gemini AI (more accurate text extraction)
     
-    Set GOOGLE_AI_API_KEY environment variable or use --api-key option.
-    For vision-gemini, also set GOOGLE_APPLICATION_CREDENTIALS or use --vision-credentials.
+    TRS Validation:
+    Set TRS_CODE_COMPLETE and TRS_CODE_WITHOUT environment variables for TRS validation.
+    Only valid TRS entries will be included in Excel output.
+    
+    Environment Variables:
+    - GOOGLE_AI_API_KEY: Required for Gemini AI
+    - TRS_CODE_COMPLETE: Path to complete TRS validation dictionary
+    - TRS_CODE_WITHOUT: Path to TRS without section validation dictionary  
+    - COUNTIES_JSON_PATH: Path to counties mapping file
     
     Examples:
         # Process single PDF with Gemini (direct image-to-structure)
@@ -199,6 +213,9 @@ def main(
         
         # Stage-2 processing: Process all PDFs in folder with high-accuracy, create combined outputs
         deed-ocr -i ./pdf_folder -o ./results --stage-2
+        
+        # With TRS validation (requires environment variables)
+        deed-ocr -i deed.pdf -o ./results --high-accuracy
     """
     if verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -272,14 +289,21 @@ def main(
         
         # TRS validation info
         # Check for environment variables if not provided via CLI and show source
-        geodatabase_source = ""
+        trs_complete_source = ""
+        trs_without_source = ""
         counties_source = ""
         
-        if geodatabase_path is None and os.getenv("GEODATABASE_PATH"):
-            geodatabase_path = Path(os.getenv("GEODATABASE_PATH"))
-            geodatabase_source = " (from env)"
-        elif geodatabase_path:
-            geodatabase_source = " (from CLI)"
+        if trs_code_complete_path is None and os.getenv("TRS_CODE_COMPLETE"):
+            trs_code_complete_path = Path(os.getenv("TRS_CODE_COMPLETE"))
+            trs_complete_source = " (from env)"
+        elif trs_code_complete_path:
+            trs_complete_source = " (from CLI)"
+            
+        if trs_code_without_path is None and os.getenv("TRS_CODE_WITHOUT"):
+            trs_code_without_path = Path(os.getenv("TRS_CODE_WITHOUT"))
+            trs_without_source = " (from env)"
+        elif trs_code_without_path:
+            trs_without_source = " (from CLI)"
             
         if counties_json_path is None and os.getenv("COUNTIES_JSON_PATH"):
             counties_json_path = Path(os.getenv("COUNTIES_JSON_PATH"))
@@ -288,20 +312,26 @@ def main(
             counties_source = " (from CLI)"
         
         # Validate paths and show warnings for missing files
-        if geodatabase_path and not geodatabase_path.exists():
-            click.echo(f"⚠️  Warning: Geodatabase file not found: {geodatabase_path}", err=True)
-            geodatabase_path = None
+        if trs_code_complete_path and not trs_code_complete_path.exists():
+            click.echo(f"⚠️  Warning: TRS_CODE_COMPLETE file not found: {trs_code_complete_path}", err=True)
+            trs_code_complete_path = None
+            
+        if trs_code_without_path and not trs_code_without_path.exists():
+            click.echo(f"⚠️  Warning: TRS_CODE_WITHOUT file not found: {trs_code_without_path}", err=True)
+            trs_code_without_path = None
             
         if counties_json_path and not counties_json_path.exists():
             click.echo(f"⚠️  Warning: Counties JSON file not found: {counties_json_path}", err=True)
             click.echo(f"   TRS validation will use built-in county mapping", err=True)
             counties_json_path = None
             
-        enable_trs_validation = not disable_trs_validation and (geodatabase_path or counties_json_path)
+        enable_trs_validation = not disable_trs_validation and (trs_code_complete_path or trs_code_without_path or counties_json_path)
         if enable_trs_validation:
             click.echo(f"🗺️  TRS Validation: enabled")
-            if geodatabase_path:
-                click.echo(f"    📊 Geodatabase: {geodatabase_path}{geodatabase_source}")
+            if trs_code_complete_path:
+                click.echo(f"    📊 TRS_CODE_COMPLETE: {trs_code_complete_path}{trs_complete_source}")
+            if trs_code_without_path:
+                click.echo(f"    📋 TRS_CODE_WITHOUT: {trs_code_without_path}{trs_without_source}")
             if counties_json_path:
                 click.echo(f"    🏛️  Counties file: {counties_json_path}{counties_source}")
         else:
@@ -319,12 +349,12 @@ def main(
         successful_count = 0
         failed_count = 0
         
-        # Create workflow instance once for Gemini engine (to avoid reloading geodatabase)
+        # Create workflow instance once for Gemini engine (to avoid reloading TRS dictionaries)
         gemini_workflow = None
         if ocr_engine == "gemini" and len(pdf_files) > 1:
-            # Only create shared workflow for multiple files to avoid reloading geodatabase
+            # Only create shared workflow for multiple files to avoid reloading TRS dictionaries
             try:
-                click.echo(f"🔧 Initializing workflow (loading geodatabase once for {len(pdf_files)} files)...")
+                click.echo(f"🔧 Initializing workflow (loading TRS dictionaries once for {len(pdf_files)} files)...")
                 gemini_workflow = SimplifiedDeedOCRWorkflow(
                     api_key=api_key,
                     model=model,
@@ -332,13 +362,13 @@ def main(
                     max_retries=3,
                     retry_delay=5.0,
                     high_accuracy=high_accuracy,
-                    geodatabase_path=str(geodatabase_path) if geodatabase_path else None,
+                    geodatabase_path=None,  # Legacy parameter, not used anymore
                     counties_json_path=str(counties_json_path) if counties_json_path else None,
                     enable_trs_validation=enable_trs_validation
                 )
                 if enable_trs_validation and gemini_workflow.trs_validator:
                     click.echo(f"    ✅ TRS validator loaded successfully")
-                click.echo(f"    ✅ Workflow initialized - geodatabase loaded once for batch processing")
+                click.echo(f"    ✅ Workflow initialized - TRS dictionaries loaded once for batch processing")
             except Exception as e:
                 click.echo(f"    ⚠️  Failed to initialize shared workflow: {str(e)}", err=True)
                 click.echo(f"    📝 Will create individual workflows for each PDF", err=True)
@@ -358,7 +388,7 @@ def main(
                 # Main processing
                 if ocr_engine == "gemini":
                     if gemini_workflow is not None:
-                        # Use shared workflow instance (geodatabase already loaded)
+                        # Use shared workflow instance (TRS dictionaries already loaded)
                         result = gemini_workflow.process_pdf(
                             pdf_path=pdf_file,
                             output_dir=pdf_output_dir,
@@ -373,7 +403,8 @@ def main(
                             output_dir=pdf_output_dir,
                             dpi=dpi,
                             high_accuracy=high_accuracy,
-                            geodatabase_path=str(geodatabase_path) if geodatabase_path else None,
+                            trs_code_complete_path=str(trs_code_complete_path) if trs_code_complete_path else None,
+                            trs_code_without_path=str(trs_code_without_path) if trs_code_without_path else None,
                             counties_json_path=str(counties_json_path) if counties_json_path else None,
                             enable_trs_validation=enable_trs_validation
                         )

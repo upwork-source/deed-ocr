@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from deed_ocr.ocr.gemini_ocr import create_gemini_ocr_engine
 from deed_ocr.utils.pdf_converter import create_pdf_converter
 from deed_ocr.utils.excel_converter import convert_final_result_to_excel
-from deed_ocr.utils.trs_validator import TRSValidator, create_trs_validation_excel
+from deed_ocr.utils.trs_validator import TRSValidator, create_trs_validation_excel, preload_trs_dictionaries
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +48,92 @@ def standardize_aliquot(aliquot_list):
         # Remove quarters (1/4 and /4)
         aliquot = aliquot.replace('1/4', '')
         aliquot = aliquot.replace('/4', '')
+        aliquot = aliquot.replace('4', '')
         
         standardized.append(aliquot)
     
     return standardized
+
+
+def standardize_trs_directions(trs_value: str) -> str:
+    """
+    Standardize TRS directions by converting full direction words to abbreviations.
+    
+    Args:
+        trs_value: TRS value that may contain full direction words
+        
+    Returns:
+        Standardized TRS value with single-letter directions
+        
+    Examples:
+        "Township 7 North" -> "Township 7 N"
+        "Range 58 West" -> "Range 58 W"
+        "T7N R58W S14" -> "T7N R58W S14" (already standardized)
+        "0070 NORTH" -> "0070 N"
+        "0580 WEST" -> "0580 W"
+    """
+    if not trs_value or not isinstance(trs_value, str):
+        return str(trs_value) if trs_value else ""
+    
+    # Replace full direction words with abbreviations
+    standardized = trs_value
+    
+    # Handle variations with different spacing and case
+    direction_replacements = [
+        (' North', ' N'),
+        (' NORTH', ' N'),
+        (' South', ' S'),
+        (' SOUTH', ' S'),
+        (' East', ' E'),
+        (' EAST', ' E'),
+        (' West', ' W'),
+        (' WEST', ' W'),
+        # Handle cases where the direction word is at the end
+        ('North', 'N'),
+        ('NORTH', 'N'),
+        ('South', 'S'),
+        ('SOUTH', 'S'),
+        ('East', 'E'),
+        ('EAST', 'E'),
+        ('West', 'W'),
+        ('WEST', 'W'),
+    ]
+    
+    for old, new in direction_replacements:
+        standardized = standardized.replace(old, new)
+    
+    return standardized
+
+
+def standardize_trs_details(trs_details: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Standardize TRS details by converting full direction words to abbreviations.
+    
+    Args:
+        trs_details: Dictionary containing TRS details
+        
+    Returns:
+        Standardized TRS details dictionary
+    """
+    if not isinstance(trs_details, dict):
+        return trs_details
+    
+    standardized = dict(trs_details)
+    
+    # Standardize Township field
+    if 'Township' in standardized and standardized['Township']:
+        standardized['Township'] = standardize_trs_directions(str(standardized['Township']))
+    
+    # Standardize Range field
+    if 'Range' in standardized and standardized['Range']:
+        standardized['Range'] = standardize_trs_directions(str(standardized['Range']))
+    
+    # Standardize TRS field if present
+    if 'TRS' in standardized and standardized['TRS']:
+        standardized['TRS'] = standardize_trs_directions(str(standardized['TRS']))
+    
+    return standardized
+
 
 class WorkflowError(Exception):
     """Custom exception for workflow errors."""
@@ -105,12 +187,32 @@ class SimplifiedDeedOCRWorkflow:
         self.trs_validator = None
         if self.enable_trs_validation and (geodatabase_path or counties_json_path):
             try:
-                self.trs_validator = TRSValidator(geodatabase_path, counties_json_path)
-                logger.info("TRS validator initialized successfully (geodatabase loaded once)")
-                if geodatabase_path:
-                    logger.info(f"  Geodatabase: {geodatabase_path}")
-                if counties_json_path:
-                    logger.info(f"  Counties file: {counties_json_path}")
+                # Get TRS dictionary paths from environment
+                trs_code_complete_path = os.getenv("TRS_CODE_COMPLETE")
+                trs_code_without_path = os.getenv("TRS_CODE_WITHOUT")
+                
+                # Pre-load TRS dictionaries once (cached globally)
+                logger.info("Pre-loading TRS dictionaries (will be cached for subsequent validations)...")
+                preload_success = preload_trs_dictionaries(trs_code_complete_path, trs_code_without_path)
+                
+                if preload_success:
+                    # Create TRS validator instance (will use cached dictionaries)
+                    self.trs_validator = TRSValidator(
+                        trs_code_complete_path=trs_code_complete_path,
+                        trs_code_without_path=trs_code_without_path,
+                        counties_json_path=counties_json_path
+                    )
+                    logger.info("TRS validator initialized successfully (using cached dictionaries)")
+                    if trs_code_complete_path:
+                        logger.info(f"  TRS_CODE_COMPLETE: {trs_code_complete_path}")
+                    if trs_code_without_path:
+                        logger.info(f"  TRS_CODE_WITHOUT: {trs_code_without_path}")
+                    if counties_json_path:
+                        logger.info(f"  Counties file: {counties_json_path}")
+                else:
+                    logger.warning("No TRS dictionaries could be loaded. TRS validation will be disabled.")
+                    self.enable_trs_validation = False
+                    
             except Exception as e:
                 logger.warning(f"Failed to initialize TRS validator: {str(e)}. TRS validation will be disabled.")
                 self.enable_trs_validation = False
@@ -559,6 +661,10 @@ class SimplifiedDeedOCRWorkflow:
                         cleaned_final_result,
                         excel_output_path,
                         instruction_csv_path=instruction_csv_path if instruction_csv_path.exists() else None,
+                        trs_code_complete_path=self.trs_validator.trs_code_complete_path if self.trs_validator else None,
+                        trs_code_without_path=self.trs_validator.trs_code_without_path if self.trs_validator else None,
+                        counties_json_path=self.trs_validator.counties_json_path if self.trs_validator else None,
+                        enable_trs_validation=self.enable_trs_validation,
                     )
                     logger.info(f"Excel export saved to {excel_output_path}")
                 except Exception as excel_err:
@@ -692,6 +798,9 @@ class SimplifiedDeedOCRWorkflow:
         pages_aliquot = []
         pages_interest_fraction = []
         pages_trs_details = []
+        pages_subject_to = []
+        
+        
         
         for page_data in pages_data:
             # Collect legal descriptions
@@ -703,6 +812,13 @@ class SimplifiedDeedOCRWorkflow:
                             pages_legal_descriptions.append(desc)
                 elif legal_desc and legal_desc not in pages_legal_descriptions:
                     pages_legal_descriptions.append(str(legal_desc))
+            
+            if "subject_to" in page_data:
+                subject_to_data = page_data["subject_to"]
+                if isinstance(subject_to_data, list):
+                    pages_subject_to.extend(subject_to_data)
+                elif subject_to_data:
+                    pages_subject_to.append(str(subject_to_data))
             
             # Collect TRS
             if "TRS" in page_data:
@@ -756,6 +872,7 @@ class SimplifiedDeedOCRWorkflow:
                     # Remove quarters (1/4 and /4)
                     aliquot = aliquot.replace('1/4', '')
                     aliquot = aliquot.replace('/4', '')
+                    aliquot = aliquot.replace('4', '')
                     pages_aliquot.append(str(aliquot))
             
             # Collect Interest_fraction
@@ -828,11 +945,13 @@ class SimplifiedDeedOCRWorkflow:
         final_result["aliquot"] = pages_aliquot
         final_result["Interest_fraction"] = pages_interest_fraction
         final_result["TRS_details"] = self._remove_duplicates_from_object_list(pages_trs_details)
+        final_result["subject_to"] = pages_subject_to
         
         logger.info(f"Created final result with {len(final_legal_descriptions)} legal descriptions, "
                    f"{len(final_trs)} TRS entries, {len(pages_reserve_retain)} reserve_retain entries, "
                    f"{len(pages_oil_mineral)} oil_mineral entries, {len(pages_judgment_description)} judgment_description entries, "
                    f"{len(pages_aliquot)} aliquot entries, {len(pages_interest_fraction)} Interest_fraction entries, "
+                   f"{len(pages_subject_to)} subject_to entries, "
                    f"and {len(pages_trs_details)} TRS_details entries")
         
         return final_result
@@ -1059,6 +1178,13 @@ class SimplifiedDeedOCRWorkflow:
                 del cleaned_final_result["details"]["TRS"]
                 logger.info("Removed redundant details.TRS field")
         
+        # Standardize TRS directions in TRS_details before processing
+        if "TRS_details" in cleaned_final_result and isinstance(cleaned_final_result["TRS_details"], list):
+            # Apply standardization to each TRS_details entry
+            for i, trs_detail in enumerate(cleaned_final_result["TRS_details"]):
+                cleaned_final_result["TRS_details"][i] = standardize_trs_details(trs_detail)
+            logger.info("Applied TRS direction standardization to TRS_details")
+        
         # Split multiple counties in TRS_details before removing duplicates
         if "TRS_details" in cleaned_final_result and isinstance(cleaned_final_result["TRS_details"], list):
             original_count = len(cleaned_final_result["TRS_details"])
@@ -1069,7 +1195,12 @@ class SimplifiedDeedOCRWorkflow:
         
         # Also handle TRS_details in details section
         if "details" in cleaned_final_result and isinstance(cleaned_final_result["details"], dict):
+            # Standardize TRS directions in details.TRS_details
             if "TRS_details" in cleaned_final_result["details"] and isinstance(cleaned_final_result["details"]["TRS_details"], list):
+                for i, trs_detail in enumerate(cleaned_final_result["details"]["TRS_details"]):
+                    cleaned_final_result["details"]["TRS_details"][i] = standardize_trs_details(trs_detail)
+                logger.info("Applied TRS direction standardization to details.TRS_details")
+                
                 original_count = len(cleaned_final_result["details"]["TRS_details"])
                 cleaned_final_result["details"]["TRS_details"] = self._split_counties_in_trs_details(cleaned_final_result["details"]["TRS_details"])
                 new_count = len(cleaned_final_result["details"]["TRS_details"])
@@ -1129,7 +1260,8 @@ def process_deed_pdf_simple(
     retry_delay: float = 5.0,
     high_accuracy: bool = False,
     force_reprocess: bool = False,
-    geodatabase_path: Optional[str] = None,
+    trs_code_complete_path: Optional[str] = None,
+    trs_code_without_path: Optional[str] = None,
     counties_json_path: Optional[str] = None,
     enable_trs_validation: bool = True
 ) -> SimplifiedDeedResult:
@@ -1146,7 +1278,8 @@ def process_deed_pdf_simple(
         retry_delay: Delay between retries in seconds
         high_accuracy: Enable high-accuracy mode for better results
         force_reprocess: If True, reprocess even if output directory exists
-        geodatabase_path: Path to PLSS geodatabase file for TRS validation (default: GEODATABASE_PATH env var)
+        trs_code_complete_path: Path to TRS_CODE_COMPLETE dictionary for TRS validation (default: TRS_CODE_COMPLETE env var)
+        trs_code_without_path: Path to TRS_CODE_WITHOUT dictionary for TRS validation (default: TRS_CODE_WITHOUT env var)
         counties_json_path: Path to counties JSON file for state mapping (default: COUNTIES_JSON_PATH env var)
         enable_trs_validation: Whether to enable TRS validation
         
@@ -1154,10 +1287,17 @@ def process_deed_pdf_simple(
         SimplifiedDeedResult containing extracted information
     """
     # Use environment variables as defaults if not provided
-    if geodatabase_path is None:
-        geodatabase_path = os.getenv("GEODATABASE_PATH")
+    if trs_code_complete_path is None:
+        trs_code_complete_path = os.getenv("TRS_CODE_COMPLETE")
+    if trs_code_without_path is None:
+        trs_code_without_path = os.getenv("TRS_CODE_WITHOUT")
     if counties_json_path is None:
         counties_json_path = os.getenv("COUNTIES_JSON_PATH")
+    
+    # Pre-load TRS dictionaries if validation is enabled
+    if enable_trs_validation and (trs_code_complete_path or trs_code_without_path):
+        logger.info("Pre-loading TRS dictionaries for single PDF processing...")
+        preload_trs_dictionaries(trs_code_complete_path, trs_code_without_path)
     
     workflow = SimplifiedDeedOCRWorkflow(
         api_key=api_key, 
@@ -1166,7 +1306,7 @@ def process_deed_pdf_simple(
         max_retries=max_retries, 
         retry_delay=retry_delay, 
         high_accuracy=high_accuracy,
-        geodatabase_path=geodatabase_path,
+        geodatabase_path=None,  # Legacy parameter, not used anymore
         counties_json_path=counties_json_path,
         enable_trs_validation=enable_trs_validation
     )

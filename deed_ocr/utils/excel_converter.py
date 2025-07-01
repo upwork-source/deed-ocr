@@ -9,35 +9,19 @@ import csv
 
 # Import state abbreviation function from trs_validator
 try:
-    from deed_ocr.utils.trs_validator import TRSValidator
+    from deed_ocr.utils.trs_validator import TRSValidator, get_state_abbreviation_from_name as trs_get_state_abbr
     # Create a standalone function that doesn't require class initialization
     def get_state_abbreviation_from_name(state_name: str) -> Optional[str]:
         """Get state abbreviation from state name using TRS validator logic."""
-        if not state_name:
-            return None
-        # Default mapping for common states
-        state_to_abbr = {
-            "colorado": "CO",
-            "wyoming": "WY",
-            "nebraska": "NE", 
-            "kansas": "KS",
-            "new mexico": "NM",
-            "utah": "UT",
-            "oklahoma": "OK",
-            "texas": "TX",
-            "north dakota": "ND",
-            "south dakota": "SD",
-            "montana": "MT"
-        }
-        return state_to_abbr.get(state_name.lower())
+        return trs_get_state_abbr(state_name)
 except ImportError:
     # Fallback implementation if import fails
     def get_state_abbreviation_from_name(state_name: str) -> Optional[str]:
         """Fallback function to get state abbreviation from state name."""
         state_to_abbr = {
             "colorado": "CO",
-            "wyoming": "WY", 
-            "nebraska": "NE",
+            "wyoming": "WY",
+            "nebraska": "NE", 
             "kansas": "KS",
             "new mexico": "NM",
             "utah": "UT",
@@ -85,10 +69,92 @@ def standardize_aliquot(aliquot_list):
         # Remove quarters (1/4 and /4)
         aliquot = aliquot.replace('1/4', '')
         aliquot = aliquot.replace('/4', '')
+        aliquot = aliquot.replace('4', '')
         
         standardized.append(aliquot)
     
     return standardized
+
+
+def standardize_trs_directions(trs_value: str) -> str:
+    """
+    Standardize TRS directions by converting full direction words to abbreviations.
+    
+    Args:
+        trs_value: TRS value that may contain full direction words
+        
+    Returns:
+        Standardized TRS value with single-letter directions
+        
+    Examples:
+        "Township 7 North" -> "Township 7 N"
+        "Range 58 West" -> "Range 58 W"
+        "T7N R58W S14" -> "T7N R58W S14" (already standardized)
+        "0070 NORTH" -> "0070 N"
+        "0580 WEST" -> "0580 W"
+    """
+    if not trs_value or not isinstance(trs_value, str):
+        return str(trs_value) if trs_value else ""
+    
+    # Replace full direction words with abbreviations
+    standardized = trs_value
+    
+    # Handle variations with different spacing and case
+    direction_replacements = [
+        (' North', ' N'),
+        (' NORTH', ' N'),
+        (' South', ' S'),
+        (' SOUTH', ' S'),
+        (' East', ' E'),
+        (' EAST', ' E'),
+        (' West', ' W'),
+        (' WEST', ' W'),
+        # Handle cases where the direction word is at the end
+        ('North', 'N'),
+        ('NORTH', 'N'),
+        ('South', 'S'),
+        ('SOUTH', 'S'),
+        ('East', 'E'),
+        ('EAST', 'E'),
+        ('West', 'W'),
+        ('WEST', 'W'),
+    ]
+    
+    for old, new in direction_replacements:
+        standardized = standardized.replace(old, new)
+    
+    return standardized
+
+
+def standardize_trs_details(trs_details: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Standardize TRS details by converting full direction words to abbreviations.
+    
+    Args:
+        trs_details: Dictionary containing TRS details
+        
+    Returns:
+        Standardized TRS details dictionary
+    """
+    if not isinstance(trs_details, dict):
+        return trs_details
+    
+    standardized = dict(trs_details)
+    
+    # Standardize Township field
+    if 'Township' in standardized and standardized['Township']:
+        standardized['Township'] = standardize_trs_directions(str(standardized['Township']))
+    
+    # Standardize Range field
+    if 'Range' in standardized and standardized['Range']:
+        standardized['Range'] = standardize_trs_directions(str(standardized['Range']))
+    
+    # Standardize TRS field if present
+    if 'TRS' in standardized and standardized['TRS']:
+        standardized['TRS'] = standardize_trs_directions(str(standardized['TRS']))
+    
+    return standardized
+
 
 def _extract_digits_and_orientation(value: str) -> tuple[str, str]:
     """Return (digits, orientation) from a Township / Range string.
@@ -100,6 +166,10 @@ def _extract_digits_and_orientation(value: str) -> tuple[str, str]:
     ('56', 'W')
     >>> _extract_digits_and_orientation('12')
     ('12', '')
+    >>> _extract_digits_and_orientation('0070 NORTH')
+    ('0070', 'N')
+    >>> _extract_digits_and_orientation('0580 WEST')
+    ('0580', 'W')
     """
     if not value:
         return "", ""
@@ -109,6 +179,19 @@ def _extract_digits_and_orientation(value: str) -> tuple[str, str]:
     orientation = value[len(digits):] if digits else value  # remainder
     if orientation:
         orientation = orientation.strip().upper()
+        
+        # Standardize full direction words to single letters
+        direction_mapping = {
+            "NORTH": "N",
+            "SOUTH": "S", 
+            "EAST": "E",
+            "WEST": "W"
+        }
+        
+        # Handle full words
+        if orientation in direction_mapping:
+            orientation = direction_mapping[orientation]
+            
     return digits, orientation
 
 def extract_first_number(text: str) -> str:
@@ -157,6 +240,97 @@ def extract_first_number(text: str) -> str:
     
     except (ValueError, ZeroDivisionError):
         return ""
+
+
+def extract_integer_from_text(text: str) -> int:
+    """
+    Extract integer from text by removing commas and converting to int.
+    
+    Args:
+        text (str): Input string containing numbers with possible commas
+        
+    Returns:
+        int: Integer value, or 0 if no valid number found
+    """
+    # Handle None or non-string inputs
+    if text is None:
+        return 0
+    elif not isinstance(text, str):
+        text = str(text)
+    
+    # Remove commas and spaces
+    cleaned_text = text.replace(',', '').replace(' ', '')
+    
+    # Extract first number
+    match = re.search(r'(\d+)', cleaned_text)
+    
+    if match:
+        try:
+            return int(match.group(1))
+        except ValueError:
+            return 0
+    
+    return 0
+
+
+def extract_number_as_string(text: str) -> str:
+    """
+    Extract number from text by removing commas and returning as string.
+    
+    Args:
+        text (str): Input string containing numbers with possible commas
+        
+    Returns:
+        str: Number as string without commas, or empty string if no valid number found
+    """
+    # Handle None or non-string inputs
+    if text is None:
+        return ""
+    elif not isinstance(text, str):
+        text = str(text)
+    
+    # Remove commas and spaces
+    cleaned_text = text.replace(',', '').replace(' ', '')
+    
+    # Extract first number
+    match = re.search(r'(\d+)', cleaned_text)
+    
+    if match:
+        return match.group(1)
+    
+    return ""
+
+
+def clean_empty_lists(value):
+    """
+    Clean lists that are completely empty (all elements are empty/whitespace).
+    Returns empty string for completely empty lists, preserves structure for lists with content.
+    
+    Args:
+        value: Any value, but specifically handles lists
+        
+    Returns:
+        Empty string if all elements are empty/whitespace, otherwise returns original list unchanged
+    
+    Examples:
+        [''] -> ""
+        ['','',''] -> ""
+        ['','','CO'] -> ['','','CO'] (keeps original structure)
+        ['John', '', 'Doe'] -> ['John', '', 'Doe'] (keeps original structure)
+        [] -> ""
+    """
+    if isinstance(value, list):
+        # Return empty string if list is empty
+        if not value:
+            return ""
+            
+        # Check if ALL elements are empty/whitespace
+        if all(item is None or not str(item).strip() for item in value):
+            return ""
+        
+        # Otherwise return the original list unchanged
+        return value
+    return value
 
 def detect_oil(text: str) -> bool:
     """
@@ -292,7 +466,13 @@ def _trs_row_code(details: Dict[str, Any], township: str, rng: str, section: str
     """Create the TRS_Row_Code with state abbreviation.
     
     Format: [STATE_ABBR]_[county]:[township_code]-[range_code]-[section_code]
+    
+    Returns empty string if Township or Range is missing/empty.
     """
+    # Must have both Township and Range to create TRS_Row_Code
+    if not township or not rng:
+        return ""
+    
     state = details.get("state", "")
     county = county
     
@@ -312,7 +492,8 @@ def _trs_row_code(details: Dict[str, Any], township: str, rng: str, section: str
     r_code = f"{_multiply_pad(r_digits)}{r_ori}" if r_digits else ""
     s_code = str(section).zfill(3) if section else ""
 
-    if not any([t_code, r_code, s_code]):
+    # Must have both township and range codes
+    if not t_code or not r_code:
         return ""
     return f"{prefix}{t_code}-{r_code}-{s_code}"
 
@@ -324,9 +505,8 @@ def _generate_all_trs_row_codes(final_result: Dict[str, Any]) -> List[str]:
         final_result: The final result dictionary
         
     Returns:
-        List of all TRS_Row_Code values in the document
+        List of all unique TRS_Row_Code values in the document
     """
-    trs_codes = []
     details = final_result.get("details", {}) if isinstance(final_result.get("details"), dict) else {}
     
     # Get all TRS_details entries
@@ -334,22 +514,48 @@ def _generate_all_trs_row_codes(final_result: Dict[str, Any]) -> List[str]:
     if not isinstance(trs_details_list, list):
         trs_details_list = [trs_details_list] if trs_details_list else []
     
+    # Filter valid entries and remove duplicates
+    valid_trs_details = []
+    seen_combinations = set()
+    
     for trs_detail in trs_details_list:
         if isinstance(trs_detail, dict):
             township = trs_detail.get("Township", "")
-            rng = trs_detail.get("Range", "")  
+            rng = trs_detail.get("Range", "")
             section = trs_detail.get("Section", "")
             county = trs_detail.get("County", "")
             
-            # Clean up township and range values
-            if township:
-                township = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
-            if rng:
-                rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
+            # Only process if both Township and Range are present
+            if not (township and str(township).strip() and rng and str(rng).strip()):
+                continue
             
-            trs_code = _trs_row_code(details, township, rng, section, county)
-            if trs_code and trs_code not in trs_codes:
-                trs_codes.append(trs_code)
+            # Handle null/None values properly for Section and County
+            section_norm = str(section).strip() if section is not None else ""
+            county_norm = str(county).strip() if county is not None else ""
+            
+            # Normalize for duplicate detection
+            township_norm = str(township).lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
+            rng_norm = str(rng).lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
+            
+            # Create unique key for this TRS combination
+            trs_key = (township_norm, rng_norm, section_norm, county_norm)
+            
+            if trs_key not in seen_combinations:
+                seen_combinations.add(trs_key)
+                valid_trs_details.append({
+                    "Township": township_norm,
+                    "Range": rng_norm,
+                    "Section": section_norm,
+                    "County": county_norm
+                })
+    
+    # Generate TRS codes from unique entries
+    trs_codes = []
+    for trs_detail in valid_trs_details:
+        trs_code = _trs_row_code(details, trs_detail["Township"], trs_detail["Range"], 
+                               trs_detail["Section"], trs_detail["County"])
+        if trs_code:
+            trs_codes.append(trs_code)
     
     return trs_codes
 
@@ -358,11 +564,75 @@ def _generate_all_trs_row_codes(final_result: Dict[str, Any]) -> List[str]:
 # Core conversion function
 # ---------------------------------------------------------------------------
 
+def _clean_circular_references(obj, seen=None, max_depth=10, current_depth=0):
+    """
+    Clean circular references from nested data structures to prevent recursion errors.
+    
+    Args:
+        obj: Object to clean
+        seen: Set of already seen object IDs
+        max_depth: Maximum recursion depth allowed
+        current_depth: Current recursion depth
+        
+    Returns:
+        Cleaned object without circular references
+    """
+    if seen is None:
+        seen = set()
+    
+    # Prevent infinite recursion
+    if current_depth > max_depth:
+        return f"<MAX_DEPTH_EXCEEDED_{current_depth}>"
+    
+    # Handle None, basic types
+    if obj is None or isinstance(obj, (str, int, float, bool)):
+        return obj
+    
+    # Check for circular reference
+    obj_id = id(obj)
+    if obj_id in seen:
+        return f"<CIRCULAR_REF_{type(obj).__name__}>"
+    
+    try:
+        # For dictionaries
+        if isinstance(obj, dict):
+            seen.add(obj_id)
+            cleaned = {}
+            for key, value in obj.items():
+                try:
+                    cleaned[str(key)] = _clean_circular_references(value, seen.copy(), max_depth, current_depth + 1)
+                except Exception as e:
+                    cleaned[str(key)] = f"<ERROR_CLEANING_{str(e)[:50]}>"
+            return cleaned
+        
+        # For lists and tuples
+        elif isinstance(obj, (list, tuple)):
+            seen.add(obj_id)
+            cleaned = []
+            for item in obj:
+                try:
+                    cleaned.append(_clean_circular_references(item, seen.copy(), max_depth, current_depth + 1))
+                except Exception as e:
+                    cleaned.append(f"<ERROR_CLEANING_{str(e)[:50]}>")
+            return cleaned
+        
+        # For other objects, try to convert to string safely
+        else:
+            return str(obj)[:200]  # Limit string length
+            
+    except Exception as e:
+        return f"<CLEAN_ERROR_{str(e)[:50]}>"
+
+
 def convert_final_result_to_excel(
     final_result: Dict[str, Any],
     output_excel_path: Path,
     instruction_csv_path: Optional[Path] = None,
     column_order: Optional[Sequence[str]] = None,
+    trs_code_complete_path: Optional[str] = None,
+    trs_code_without_path: Optional[str] = None,
+    counties_json_path: Optional[str] = None,
+    enable_trs_validation: bool = True,
 ) -> None:
     """Convert a *cleaned* final_result dictionary into an Excel file.
 
@@ -376,7 +646,27 @@ def convert_final_result_to_excel(
         Optional path to instruction.csv – used only to obtain column order.
     column_order: list[str] | None
         Explicit column order. Overrides *instruction_csv_path* if provided.
+    trs_code_complete_path: str | None
+        Path to TRS_CODE_COMPLETE dictionary for TRS validation.
+    trs_code_without_path: str | None
+        Path to TRS_CODE_WITHOUT dictionary for TRS validation.
+    counties_json_path: str | None
+        Path to counties JSON file for state mapping.
+    enable_trs_validation: bool
+        Whether to enable TRS validation (default: True).
     """
+    # Clean circular references to prevent recursion errors
+    try:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug("Cleaning circular references from final_result")
+        final_result = _clean_circular_references(final_result)
+        logger.debug("Successfully cleaned circular references")
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.warning(f"Error cleaning circular references: {str(e)}. Proceeding with original data.")
+    
     # Determine column order
     if column_order is not None:
         columns = list(column_order)
@@ -465,12 +755,102 @@ def convert_final_result_to_excel(
             grantee_names.append(str(grantee))
             grantee_addresses.append("")
 
-    # Prepare rows – one row per TRS_details entry (at least one row)
+    # ------------------------------------------------------------------
+    # TRS Validation - Only populate TRS fields if validation passes
+    # ------------------------------------------------------------------
+    trs_validation_results = []
+    trs_validator = None
+    
+    if enable_trs_validation:
+        try:
+            # Pre-load TRS dictionaries if not already cached
+            from deed_ocr.utils.trs_validator import preload_trs_dictionaries
+            preload_trs_dictionaries(trs_code_complete_path, trs_code_without_path)
+            
+            # Initialize TRS validator (will use cached dictionaries)
+            trs_validator = TRSValidator(trs_code_complete_path, trs_code_without_path, counties_json_path)
+            
+            # Get TRS details for validation
+            trs_details_list_for_validation = final_result.get("TRS_details", [])
+            if not isinstance(trs_details_list_for_validation, list):
+                trs_details_list_for_validation = [trs_details_list_for_validation] if trs_details_list_for_validation else []
+            
+            # Extract document state from details
+            document_state = None
+            if "details" in final_result and isinstance(final_result["details"], dict):
+                document_state = final_result["details"].get("state")
+            
+            # Validate each TRS entry
+            if trs_details_list_for_validation:
+                trs_validation_results = trs_validator.validate_trs_list(trs_details_list_for_validation, document_state)
+                import logging
+                logger = logging.getLogger(__name__)
+                valid_count = sum(1 for result in trs_validation_results if result.is_valid)
+                logger.info(f"TRS validation completed: {valid_count}/{len(trs_validation_results)} valid entries")
+            
+        except Exception as e:
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"TRS validation failed: {str(e)}. Proceeding without validation.")
+            trs_validation_results = []
+
+    # Prepare rows – one row per valid TRS_details entry (at least one row)
     trs_details_list = final_result.get("TRS_details", [])
     if not isinstance(trs_details_list, list):
         trs_details_list = [trs_details_list]
-    if not trs_details_list:
-        trs_details_list = [{}]
+    
+    # Filter out TRS_details entries that don't have both Township and Range
+    valid_trs_details = []
+    for trs_detail in trs_details_list:
+        if isinstance(trs_detail, dict):
+            # Standardize TRS directions before processing
+            standardized_trs_detail = standardize_trs_details(trs_detail)
+            
+            township = standardized_trs_detail.get("Township", "")
+            rng = standardized_trs_detail.get("Range", "")
+            # Only include if both Township and Range are present and non-empty
+            if township and str(township).strip() and rng and str(rng).strip():
+                valid_trs_details.append(standardized_trs_detail)
+    
+    # Remove duplicates based on Township, Range, Section, and County combination
+    # Duplicates are entries with same Township AND Range AND Section AND County
+    # (Section and County can be empty, but must match exactly for duplicate detection)
+    unique_trs_details = []
+    seen_combinations = set()
+    
+    for trs_detail in valid_trs_details:
+        township = str(trs_detail.get("Township", "")).strip()
+        rng = str(trs_detail.get("Range", "")).strip()
+        
+        # Handle null/None values properly for Section and County
+        section_raw = trs_detail.get("Section")
+        section = str(section_raw).strip() if section_raw is not None else ""
+        
+        county_raw = trs_detail.get("County")
+        county = str(county_raw).strip() if county_raw is not None else ""
+        
+        # Normalize township and range for comparison
+        township_norm = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
+        rng_norm = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
+        
+        # Create unique key for this TRS combination
+        trs_key = (township_norm, rng_norm, section, county)
+        
+        if trs_key not in seen_combinations:
+            seen_combinations.add(trs_key)
+            unique_trs_details.append(trs_detail)
+    
+    # Log deduplication results if any duplicates were found
+    original_count = len(valid_trs_details)
+    unique_count = len(unique_trs_details)
+    if original_count > unique_count:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"Removed {original_count - unique_count} duplicate TRS entries. "
+                   f"Processing {unique_count} unique TRS combinations.")
+    
+    # Use deduplicated list, or create empty row if no valid TRS entries
+    trs_details_list = unique_trs_details if unique_trs_details else [{}]
 
     rows: List[Dict[str, Any]] = []
 
@@ -484,41 +864,74 @@ def convert_final_result_to_excel(
     legal_description_block_val = final_result.get("legal_description_block", [])
     if not isinstance(legal_description_block_val, list):
         legal_description_block_val = [str(legal_description_block_val)] if legal_description_block_val else []
+    legal_description_block_val = clean_empty_lists(legal_description_block_val)
 
-    aliquot_val = final_result.get("aliquot", [])
-    aliquot_val = standardize_aliquot(aliquot_val)
-    if not isinstance(aliquot_val, list):
-        if aliquot_val:
-            aliquot = aliquot_val.replace('½', '2')
-            aliquot = aliquot.replace('1/2', '2')
-            aliquot = aliquot.replace('/2', '2')
-            
-            # Remove quarters (1/4 and /4)
-            aliquot = aliquot.replace('1/4', '')
-            aliquot = aliquot.replace('/4', '')
-            aliquot_val = [str(aliquot_val)]  
-        else: 
-            aliquot_val = []
+    # Note: Aliquot will now be extracted per TRS_details entry, not from top-level
+    # This section is kept for backward compatibility with non-TRS fields
 
     interest_fraction_val = final_result.get("Interest_fraction", []) if not detect_oil(details.get("document_type", "")) else []
     if not isinstance(interest_fraction_val, list):
         interest_fraction_val = [str(interest_fraction_val)] if interest_fraction_val else []
+    interest_fraction_val = clean_empty_lists(interest_fraction_val)
 
-    # Generate TRS_Doc_Code_List as array of all TRS_Row_Code values in the document
-    trs_doc_code_list_val = _generate_all_trs_row_codes(final_result)
+    # Generate TRS_Doc_Code_List as array of all VALID TRS_Row_Code values in the document
+    if enable_trs_validation and trs_validation_results:
+        # Only include TRS codes for valid entries
+        trs_doc_code_list_val = []
+        for i, trs_detail in enumerate(trs_details_list):
+            if i < len(trs_validation_results) and trs_validation_results[i].is_valid:
+                township = trs_detail.get("Township", "")
+                rng = trs_detail.get("Range", "")
+                section = trs_detail.get("Section", "")
+                county = trs_detail.get("County", "")
+                
+                # Clean up the values before generating TRS code
+                if township:
+                    township = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
+                if rng:
+                    rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
+                if not county and details:
+                    county = details.get("county", "")
+                
+                trs_code = _trs_row_code(details, township, rng, section, county)
+                if trs_code:
+                    trs_doc_code_list_val.append(trs_code)
+    else:
+        # If validation is disabled, include all TRS codes
+        trs_doc_code_list_val = _generate_all_trs_row_codes(final_result)
+    
+    trs_doc_code_list_val = clean_empty_lists(trs_doc_code_list_val)
 
     reservation_val = final_result.get("reservation", [])
     if not isinstance(reservation_val, list):
         reservation_val = [str(reservation_val)] if reservation_val else []
+    reservation_val = clean_empty_lists(reservation_val)
     
-    # Also handle Ordered_Adjudged_Decreed and Subject_to as lists for iteration
-    ordered_adjudged_val = details.get("judgment_description", [])
+    # Handle granting_language as complete list for each row (not iterating)
+    granting_language_val = details.get("granting_language", [])
+    if not isinstance(granting_language_val, list):
+        granting_language_val = [str(granting_language_val)] if granting_language_val else []
+    granting_language_val = clean_empty_lists(granting_language_val)
+    
+    # Handle Ordered_Adjudged_Decreed as complete list for each row (not iterating)
+    ordered_adjudged_val = final_result.get("judgment_description", [])
     if not isinstance(ordered_adjudged_val, list):
         ordered_adjudged_val = [str(ordered_adjudged_val)] if ordered_adjudged_val else []
+    ordered_adjudged_val = clean_empty_lists(ordered_adjudged_val)
     
-    subject_to_val = deed_details.get("subjecto", [])
+    # Handle Subject_to as iterating field (keep existing behavior)
+    subject_to_val = final_result.get("subject_to", [])
     if not isinstance(subject_to_val, list):
         subject_to_val = [str(subject_to_val)] if subject_to_val else []
+    subject_to_val = clean_empty_lists(subject_to_val)
+    
+    #if subject_to_val still empty, then use subject_to from deed_details
+    if not subject_to_val:
+        subject_to_val = deed_details.get("subject_to", [])
+        if not isinstance(subject_to_val, list):
+            subject_to_val = [str(subject_to_val)] if subject_to_val else []
+        subject_to_val = clean_empty_lists(subject_to_val)
+    
 
     lease_term = lease_details.get("lease_primary_term", lease_details.get("lease_term", ""))
 
@@ -546,66 +959,97 @@ def convert_final_result_to_excel(
     else:
         gross_acreage_val = ""
 
-    # ------------------------------ GRANTOR/GRANTEE ROWS ------------------------------
-    # Calculate max rows needed for grantor/grantee arrays
-    max_grantor_grantee_rows = max(len(grantor_names), len(grantor_addresses), len(grantee_names), len(grantee_addresses), 1)
-
     # ------------------------------------------------------------------
-    # Compute total rows – consider TRS rows, party rows, and iterating field rows
+    # Compute total rows – consider TRS rows and iterating field rows
     # ------------------------------------------------------------------
     num_trs_rows = len(trs_details_list)
     
-    # Calculate max rows needed for iterating fields
+    # Calculate max rows needed for iterating fields (excluding Aliquot which is now per-TRS)
+    # Note: granting_language_val, ordered_adjudged_val, and interest_fraction_val are now complete lists per row
     max_iterating_rows = max(
-        len(aliquot_val),
-        len(interest_fraction_val), 
-        len(ordered_adjudged_val),
         len(reservation_val),
-        len(subject_to_val),
         1  # At least 1 row
     )
     
-    total_rows = max(num_trs_rows, max_grantor_grantee_rows, max_iterating_rows, 1)
+    total_rows = max(num_trs_rows, max_iterating_rows, 1)
 
     for row_index in range(total_rows):
         # ----------------------- TRS-specific fields -----------------------
+        trs_is_valid = False
         if row_index < num_trs_rows:
             trs = trs_details_list[row_index]
-            township = trs.get("Township", "")
-            rng = trs.get("Range", "")
-            section = trs.get("Section", "")
-            county = trs.get("County", "")
+            
+            # Check if this TRS entry is valid (if validation was performed)
+            if enable_trs_validation and row_index < len(trs_validation_results):
+                trs_is_valid = trs_validation_results[row_index].is_valid
+            else:
+                # If validation is disabled, consider all TRS entries as valid
+                trs_is_valid = not enable_trs_validation
+            
+            # Only populate TRS fields if validation passed or validation is disabled
+            if trs_is_valid:
+                township = trs.get("Township", "")
+                rng = trs.get("Range", "")
+                section = trs.get("Section", "")
+                county = trs.get("County", "")
+                
+                # Get Aliquot from this specific TRS_details entry
+                trs_aliquot = trs.get("aliquot", "")
+                if trs_aliquot:
+                    # Standardize the aliquot value
+                    if isinstance(trs_aliquot, list):
+                        standardized_aliquots = standardize_aliquot(trs_aliquot)
+                        trs_aliquot = ", ".join(standardized_aliquots) if standardized_aliquots else ""
+                    else:
+                        # Single aliquot value - standardize it
+                        aliquot = str(trs_aliquot).replace('½', '2')
+                        aliquot = aliquot.replace('1/2', '2')
+                        aliquot = aliquot.replace('/2', '2')
+                        # Remove quarters (1/4 and /4)
+                        aliquot = aliquot.replace('1/4', '')
+                        aliquot = aliquot.replace('/4', '')
+                        aliquot = aliquot.replace('4', '')
+                        trs_aliquot = aliquot.replace(' ', '')
+            else:
+                # TRS validation failed - leave TRS fields empty
+                township = rng = section = county = ""
+                trs_aliquot = ""
         else:
             township = rng = section = county = ""
+            trs_aliquot = ""
 
         if township:
             township = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
         if rng:
             rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
 
-        # If no county in TRS details, use document-level county
-        if not county and details:
+        # If no county in TRS details, use document-level county (only if TRS is valid)
+        if not county and details and trs_is_valid:
             county = details.get("county", "")
 
         # Handle different field filling strategies
         
         row: Dict[str, Any] = {
-            # TRS-specific (may be blank)
-            "Township": township,
-            "Range": rng,
-            "Section": section,
-            "Simplified TRS": _simplified_trs(township, rng, section),
-            "TRS_Row_Code": _trs_row_code(details, township, rng, section, county),
+            # TRS-specific (may be blank) - Only populate if TRS is valid
+            "Township": township if trs_is_valid else "",
+            "Range": rng if trs_is_valid else "",
+            "Section": section if trs_is_valid else "",
+            "Simplified TRS": _simplified_trs(township, rng, section) if trs_is_valid else "",
+            "TRS_Row_Code": _trs_row_code(details, township, rng, section, county) if trs_is_valid else "",
 
-            # ITERATING FIELDS - Fill each row with corresponding index value from list
-            "Aliquot": aliquot_val[row_index] if row_index < len(aliquot_val) else "",
-            "Granting_Language": interest_fraction_val[row_index] if row_index < len(interest_fraction_val) else "",
-            "Interest fraction": interest_fraction_val[row_index] if row_index < len(interest_fraction_val) else "",
-            "Ordered_Adjudged_Decreed": ordered_adjudged_val[row_index] if row_index < len(ordered_adjudged_val) else "",
-            "Reservation": reservation_val[row_index] if row_index < len(reservation_val) else "",
-            "Subject_to": subject_to_val[row_index] if row_index < len(subject_to_val) else "",
+            # TRS-SPECIFIC FIELDS - Aliquot now comes from each TRS_details entry
+            "Aliquot": trs_aliquot if trs_is_valid else "",
             
             # LIST FIELDS - Fill each row with the same complete list
+            "Granting_Language": granting_language_val,
+            "Interest fraction": interest_fraction_val,
+            "Ordered_Adjudged_Decreed": ordered_adjudged_val,
+            
+            # ITERATING FIELDS - Fill each row with different values
+            "Reservation": reservation_val,
+            "Subject_to": subject_to_val,
+            
+            # LIST FIELDS - Fill each row with the same complete list (only valid TRS codes)
             "TRS_Doc_Code_List": trs_doc_code_list_val,
             "All_TRS_from_Document": legal_description_block_val,
             
@@ -615,27 +1059,32 @@ def convert_final_result_to_excel(
             "Document_Date": _format_date_mmdyyyy(details.get("document_date", "")),
             "Effective_Date": _format_date_mmdyyyy(details.get("effective_date", "")),
             "Lease_Royalty": extract_first_number(lease_details.get("lease_royalty", "none")),
-            "Lease_Royalty_Amended": lease_details.get("lease_royalty", ""),
+            "Lease_Royalty_Amended": extract_first_number(lease_details.get("lease_royalty", "none")),
             "Lease_Primary_Term": lease_term_number,
-            "Book": details.get("book_county", ""),
-            "Page": details.get("page_county", ""),
+            "Book": extract_number_as_string(details.get("book_county", "")),
+            "Page": extract_number_as_string(details.get("page_county", "")),
             "Gross_Acreage": lease_details.get("gross_acreage", "") if lease_details.get("gross_acreage") else gross_acreage,
             "Gross_Acreage_Check": True if lease_details.get("gross_acreage") else "None",
             "Lease Secondary_Term": lease_details.get("lease_secondary_lease_term", ""),
-            "Reception Number": details.get("reception_number", ""),
+            "Reception Number": extract_number_as_string(details.get("reception_number", "")),
             "Grantors_interest_mentioned": deed_details.get("grantors_interest", ""),
             "County": details.get("county", ""),
             "State": details.get("state", ""),
         }
 
-        # ----------------------- Grantor/Grantee columns (index-wise) -----------------------
-        row["Grantor"] = grantor_names[row_index] if row_index < len(grantor_names) else ""
-        row["Grantee"] = grantee_names[row_index] if row_index < len(grantee_names) else ""
-        row["Grantor_address"] = grantor_addresses[row_index] if row_index < len(grantor_addresses) else ""
-        row["Grantee_address"] = grantee_addresses[row_index] if row_index < len(grantee_addresses) else ""
+        # ----------------------- Grantor/Grantee columns (as arrays) -----------------------
+        row["Grantor"] = clean_empty_lists(grantor_names) if grantor_names else []
+        row["Grantee"] = clean_empty_lists(grantee_names) if grantee_names else []
+        row["Grantor_address"] = clean_empty_lists(grantor_addresses) if grantor_addresses else []
+        row["Grantee_address"] = clean_empty_lists(grantee_addresses) if grantee_addresses else []
 
         # Ensure order & include only requested columns
         ordered_row = {col: row.get(col, "") for col in columns}
+        
+        # Clean empty lists from all fields in the row
+        for key, value in ordered_row.items():
+            ordered_row[key] = clean_empty_lists(value)
+        
         rows.append(ordered_row)
 
     # Create DataFrame & write

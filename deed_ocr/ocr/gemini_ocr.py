@@ -435,12 +435,13 @@ Output Format:
 {
    "full_text":"<Complete verbatim extracted text from the document image>",
    "legal_description_block":[
-      "<sentence contain contains the legal description of the property >"
+      "<sentence that include legal property descriptions including metes and bounds,TRS or lot/block references,etc>"
    ],
-   "judgment_description":["<Decision reached by court as phrased in the document. Starting with the words "IT IS ORDERED, ADJUDGED AND DECREED that...>"],
+   "judgment_description":["<sentence that include the decision reached by court as phrased in the document. So it should start with "IT IS ORDERED, ADJUDGED AND DECREED that..." or something similar>"],
    "reserve_retain":["<sentence contains any of the terms similar or equal to reservation,exception,or retain.>"],
    "oil_mineral":["sentence where either "oil" or "minerals" are mentioned"],
-   "aliquot":["<Aliquot description found in most documents,including metes and bounds, lot/block references all.">"],
+   "aliquot":["<Aliquot if any, description found in most documents,such as metes and bounds, lot/block references all.">"],
+   "subject_to":["<sentence that include the phrase "subject to," focusing on documented encumbrances or reservations.>"],
    "Interest_fraction":"[<sentence that include if the extent of interest transferred from the grantor to the grantee(s)>]",
    "grantors_interest_mentioned":"<sentence provide an excerpt where there is a declaration of the grantor conveying "all" of their interest, which might refer broadly to conveying all the real property or all the parcel of land described>",
    "TRS":[
@@ -451,9 +452,10 @@ Output Format:
         {
             "Township":"<Township number> e.g 10N",
             "Range":"<Range number> e.g 59W",
-            "Section":"<Section number> e.g 10",
-            "TRS":"<Township/Range/Section reference, e.g. T2N R3W S14>"
-            "County":"<County name ONLY> e.g Weld,Dodge,etc (comma separated if multiple counties)",
+            "Section":"<Single Section number> e.g 10",
+            "TRS":"<Township/Range/Section reference, e.g. T2N R3W S14>",
+            "aliquot":"<Standardized aliquot term that refers to this TRS e.g. SE,SESE, NW,E2NW, Lot 1 etc.>",
+            "County":"<County name for related to the TRS, dont include the state name> e.g Weld,Dodge,etc (comma separated if multiple counties)",
         }, // if there are multiple TRS, include all in the array
     ]
 }
@@ -461,7 +463,8 @@ Output Format:
 Instructions:
 1. Extract ALL text exactly as it appears in the document for "full_text"
 2. Use empty String or None for any fields not present in the document
-3. Aliquot should be standardized remove 1/4 and /4 , and replace 1/2 with 2 for example : S½ -> S2, "The East Half of the Northwest Quarter" -> "E2NW",SW1/4NE1/4 -> "SWNE", "E1/2NW1/4" -> "E2NW", "E/2NW/4" -> "E2NW", "E2NW", "E1/2 NW" -> "E2NW"""),
+3. Aliquot in TRS_details should be standardized remove 1/4 and /4 , and replace 1/2 with 2 for example : S½ -> S2, "The East Half of the Northwest Quarter" -> "E2NW",SW1/4NE1/4 -> "SWNE", "E1/2NW1/4" -> "E2NW", "E/2NW/4" -> "E2NW", "E2NW", "E1/2 NW" -> "E2NW
+4. Each TRS Details should be unique and not repeated"""),
                     ],
                 ),
             ]
@@ -565,31 +568,29 @@ Instructions:
                             mime_type="application/pdf",
                             data=pdf_bytes,
                         ),
-                        types.Part.from_text(text="""Carefully analyze, extract, and structure information from provided legal property document PDF images.
+                        types.Part.from_text(text="""Carefully read, analyze, extract, and structure information from provided legal property document PDF image.
 
 Task: Analyze the provided legal property document image and extract all relevant information into the specified JSON format.
 
 Output Format:
 {
-   "legal_description_block":[
-      "<sentence that include legal property descriptions including metes and bounds, lot/block references,etc>"
-   ],
    "details":{
       "document_type":"<Primary document category can be interpreted from the title of the document or first page of the document (Deed, Decree, Stipulation or Oil & Gas Lease)>",
       "document_subtype":"<Specific document type (e.g., Warranty Deed, Quitclaim Deed, Mineral Deed, Decree of Heirship, Quiet Title Decree,Stipulation of Interest)>",
       "document_date":"<Date in which the document was made and/or executed, use Format: YYYY-MM-DD>",
       "recorded_date":"<Date in which the document was recorded, use Format: YYYY-MM-DD>",
       "effective_date":"<Date in which the document became effective if any, use Format: YYYY-MM-DD>",
-      "reception_number":"<the reception or recording number of the document if any>",
+      "granting_language":"[<any sentences that include the land being conveyed by the grantor(or lessor ,plaintiff ,deceased ,stipulating party) for example:""(Grantor) does hereby grant, bargain, sell, convey, transfer, assign, and deliver unto (Grantee) (...) all of (Grantor’s) right, title and interest.>]"
+      "reception_number":"<the reception or recording number of the document if any, should be number only>",
       "grantor":[{
-          "name":"<Name of the which party is conveying rights >",
-          "address":"<Address of the grantor if any, change the state name to its abbreviation if any>" 
-          "type":"<Type of the grantor, e.g.grantor(for deed), Lessor(for oil and gas lease) ,plaintiff (for decree),Deceased(for decree),Stipulating_Party(for stipulation)>"
+          "name":"<Name of the grantor including aliases,person's estate,trust name,trustee name,etc if any>",
+          "address":"<Address of the grantor if any, change the state name to its abbreviation if any>", 
+          "type":"<Type of the grantor, e.g.grantor, Lessor ,plaintiff ,Deceased,Stipulating_Party>"
       },// if there are multiple grantees, include all in the array],
       "grantee":[{
-          "name":"<Name of the which party is conveying rights >",
-          "address":"<Address of the grantee if any, change the state name to its abbreviation if any>"
-          "type":"<Type of the grantee, e.g.grantee(for deed), lessee(for oil and gas lease), defendant(for decree),Recipients(for decree),Stipulating_Party(for stipulation)>"
+          "name":"<Name of the grantee including aliases,person's estate,trust name,trustee name,etc if any>",
+          "address":"<Address of the grantee if any, change the state name to its abbreviation if any>",
+          "type":"<Type of the grantee, e.g.grantee, lessee, defendant,Recipients,Stipulating_Party>"
       },// if there are multiple grantees, include all in the array],
       "deed_details":{
          "grantors_interest":"<Specifically check if there is a declaration of the grantor conveying all or a portion of their interest return true or false otherwise return null>",
@@ -599,23 +600,35 @@ Output Format:
       "lease_details":{
          "gross_acreage":"<number of the total acreage of the property>",
          "lease_royalty":"<number of the royalty percentage of the property>",
-         "lease_primary_term":"<the term of the lease>",
-         "lease_secondary_lease_term":"<the secondary lease term of the lease following the primary lease term if any>",
+         "lease_primary_term":"<the year term of the lease>",
+         "lease_secondary_lease_term":"<the secondary lease year term of the lease following the primary lease term if any>",
       },
       "county":"<primary county for the property being conveyed in this legal document if any> e.g Weld ",
       "state":"<primary state for the property being conveyed in this legal document if any> e.g Colorado",
-      "book_county":"<identifier for the document in the county record>",
-      "page_county":"<identifier number for the page of the document in the county record>",
+      "secondary_state":"<any other state mentioned in the document if any> e.g Wyoming",
+      "book_county":"<identifier book number for the document in the county record usually found near the reception number in the recording stamp or in a different recording stamp only containing the book and page>",
+      "page_county":"<identifier pate number for the document in the county record usually found near the reception number in the recording stamp or in a different recording stamp only containing the book and page>",
       "<other relevant fields>":"<values>"
    }
 }
 
 Instructions:
 1. Use None or empty String for any fields not present in the document
-2. Identify and extract complete legal descriptions
-3. Maintain original spelling and capitalization for names
-4. If multiple properties are described, include all in the respective arrays
-5. Add any document-specific fields not covered above as "<other relevant fields>"
+2. Maintain original spelling and capitalization for names
+3. If multiple properties are described, include all in the respective arrays
+4. Add any document-specific fields not covered above as "<other relevant fields>"
+
+Grantor and Grantee Guidelines:
+1. Grantor is the party conveying/vesting/transfering/assigning rights or interests in the property. A single grantor name could includes the name of a trust along with the trustee(s) of the trust, or a person (or a deceased person's estate) with their legal representatives such as powers of attorney, executors, administrators, or conservators.
+2. Grantee is party or entity being vested/granted rights or interests through the effect of the document. 
+
+Example Grantor and Grantee:
+- For DEEDS: "grantor" and "grantee"
+- For LEASES(Oil and Gas Lease): "lessor" and "lessee"
+- For DECREES(Quiet Title Decree,Order,Decree of Heirship etc):  "plaintiff" and "defendant"
+- For STIPULATION: "stipulating party"
+- For OTHER DOCUMENTS: the party designations as they appear in the document
+
 
 IMPORTANT: If no values are found in the document for deed_details or lease_details, set the entire object to None.
 Only populate these objects if the document contains the relevant information"""),

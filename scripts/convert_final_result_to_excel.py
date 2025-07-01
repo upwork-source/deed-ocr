@@ -62,7 +62,17 @@ def _process_single_json(json_path: Path, output_path: Path, instruction_csv: Pa
     with json_path.open("r", encoding="utf-8") as f:
         final_result = json.load(f)
 
-    convert_final_result_to_excel(final_result, output_path, instruction_csv_path=instruction_csv)
+    # Get TRS validation paths from environment variables
+    import os
+    convert_final_result_to_excel(
+        final_result, 
+        output_path, 
+        instruction_csv_path=instruction_csv,
+        trs_code_complete_path=os.getenv("TRS_CODE_COMPLETE"),
+        trs_code_without_path=os.getenv("TRS_CODE_WITHOUT"),
+        counties_json_path=os.getenv("COUNTIES_JSON_PATH"),
+        enable_trs_validation=True
+    )
 
     print(f"Excel saved to: {output_path}")
 
