@@ -3,6 +3,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Dict, Any, List, Sequence, Optional
 from datetime import datetime
+import json
+import ast
 
 import pandas as pd
 import csv
@@ -299,6 +301,78 @@ def extract_number_as_string(text: str) -> str:
         return match.group(1)
     
     return ""
+
+
+def parse_mixed_list_format(value: Any) -> List[str]:
+    """
+    Parse a value that could be:
+    1. A proper Python list: ["string1", "string2"]
+    2. A JSON-serialized string with double quotes: "[\"string1\", \"string2\"]"
+    3. A JSON-serialized string with single quotes: "['string1', 'string2']"
+    4. A single string value: "string1"
+    5. None or empty
+    
+    Returns a list of strings, or empty list if parsing fails.
+    
+    Args:
+        value: The value to parse
+        
+    Returns:
+        List of strings extracted from the value
+    """
+    if value is None:
+        return []
+    
+    # If it's already a list, return it (convert items to strings)
+    if isinstance(value, list):
+        return [str(item) for item in value if item is not None]
+    
+    # If it's not a string, convert to string and treat as single item
+    if not isinstance(value, str):
+        return [str(value)]
+    
+    # If it's an empty string, return empty list
+    value = value.strip()
+    if not value:
+        return []
+    
+    # Check if it looks like a JSON array (starts with [ and ends with ])
+    if value.startswith('[') and value.endswith(']'):
+        try:
+            # First try to parse as JSON (handles double quotes)
+            parsed = json.loads(value)
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed if item is not None]
+        except json.JSONDecodeError:
+            pass
+        
+        try:
+            # Try to parse as Python literal (handles single quotes)
+            parsed = ast.literal_eval(value)
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed if item is not None]
+        except (ValueError, SyntaxError):
+            pass
+        
+        # If both fail, try to manually clean up common quote issues
+        try:
+            # Replace single quotes with double quotes for JSON parsing
+            # But be careful with apostrophes in the content
+            cleaned_value = value
+            
+            # Simple heuristic: if it starts with [' and ends with '], likely a Python list
+            if value.startswith("['") and value.endswith("']"):
+                # Replace single quotes at list boundaries and between items
+                cleaned_value = value.replace("['", '["').replace("']", '"]').replace("', '", '", "')
+            
+            parsed = json.loads(cleaned_value)
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed if item is not None]
+        except json.JSONDecodeError:
+            pass
+    
+    # If all parsing attempts fail, treat as single string
+    return [value]
 
 
 def clean_empty_lists(value):
@@ -761,39 +835,6 @@ def convert_final_result_to_excel(
     trs_validation_results = []
     trs_validator = None
     
-    if enable_trs_validation:
-        try:
-            # Pre-load TRS dictionaries if not already cached
-            from deed_ocr.utils.trs_validator import preload_trs_dictionaries
-            preload_trs_dictionaries(trs_code_complete_path, trs_code_without_path)
-            
-            # Initialize TRS validator (will use cached dictionaries)
-            trs_validator = TRSValidator(trs_code_complete_path, trs_code_without_path, counties_json_path)
-            
-            # Get TRS details for validation
-            trs_details_list_for_validation = final_result.get("TRS_details", [])
-            if not isinstance(trs_details_list_for_validation, list):
-                trs_details_list_for_validation = [trs_details_list_for_validation] if trs_details_list_for_validation else []
-            
-            # Extract document state from details
-            document_state = None
-            if "details" in final_result and isinstance(final_result["details"], dict):
-                document_state = final_result["details"].get("state")
-            
-            # Validate each TRS entry
-            if trs_details_list_for_validation:
-                trs_validation_results = trs_validator.validate_trs_list(trs_details_list_for_validation, document_state)
-                import logging
-                logger = logging.getLogger(__name__)
-                valid_count = sum(1 for result in trs_validation_results if result.is_valid)
-                logger.info(f"TRS validation completed: {valid_count}/{len(trs_validation_results)} valid entries")
-            
-        except Exception as e:
-            import logging
-            logger = logging.getLogger(__name__)
-            logger.error(f"TRS validation failed: {str(e)}. Proceeding without validation.")
-            trs_validation_results = []
-
     # Prepare rows – one row per valid TRS_details entry (at least one row)
     trs_details_list = final_result.get("TRS_details", [])
     if not isinstance(trs_details_list, list):
@@ -849,7 +890,49 @@ def convert_final_result_to_excel(
         logger.info(f"Removed {original_count - unique_count} duplicate TRS entries. "
                    f"Processing {unique_count} unique TRS combinations.")
     
-    # Use deduplicated list, or create empty row if no valid TRS entries
+    # Now perform TRS validation on the unique TRS details
+    if enable_trs_validation and unique_trs_details:
+        try:
+            # Pre-load TRS dictionaries if not already cached
+            from deed_ocr.utils.trs_validator import preload_trs_dictionaries
+            preload_trs_dictionaries(trs_code_complete_path, trs_code_without_path)
+            
+            # Initialize TRS validator (will use cached dictionaries)
+            trs_validator = TRSValidator(trs_code_complete_path, trs_code_without_path, counties_json_path)
+            
+            # Extract document state from details
+            document_state = None
+            if "details" in final_result and isinstance(final_result["details"], dict):
+                document_state = final_result["details"].get("state")
+            
+            # Validate each TRS entry
+            trs_validation_results = trs_validator.validate_trs_list(unique_trs_details, document_state)
+            import logging
+            logger = logging.getLogger(__name__)
+            valid_count = sum(1 for result in trs_validation_results if result.is_valid)
+            logger.info(f"TRS validation completed: {valid_count}/{len(trs_validation_results)} valid entries")
+            
+            # Filter out invalid TRS entries - only keep valid ones
+            validated_trs_details = []
+            for i, trs_detail in enumerate(unique_trs_details):
+                if i < len(trs_validation_results) and trs_validation_results[i].is_valid:
+                    validated_trs_details.append(trs_detail)
+            
+            # Update the list to only include valid TRS entries
+            unique_trs_details = validated_trs_details
+            
+            # Update validation results to only include valid ones
+            trs_validation_results = [result for result in trs_validation_results if result.is_valid]
+            
+            logger.info(f"Filtered to {len(unique_trs_details)} valid TRS entries for Excel output")
+            
+        except Exception as e:
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"TRS validation failed: {str(e)}. Proceeding without validation.")
+            trs_validation_results = []
+    
+    # Use filtered list, or create empty row if no valid TRS entries
     trs_details_list = unique_trs_details if unique_trs_details else [{}]
 
     rows: List[Dict[str, Any]] = []
@@ -859,78 +942,60 @@ def convert_final_result_to_excel(
     lease_details = details.get("lease_details", {}) if isinstance(details.get("lease_details"), dict) else {}
     deed_details = details.get("deed_details", {}) if isinstance(details.get("deed_details"), dict) else {}
     gross_acreage = details.get("gross_acreage", "")
-
+    
     # Keep these fields as lists instead of joining with semicolons
-    legal_description_block_val = final_result.get("legal_description_block", [])
-    if not isinstance(legal_description_block_val, list):
-        legal_description_block_val = [str(legal_description_block_val)] if legal_description_block_val else []
+    legal_description_block_val = parse_mixed_list_format(final_result.get("legal_description_block", []))
     legal_description_block_val = clean_empty_lists(legal_description_block_val)
 
     # Note: Aliquot will now be extracted per TRS_details entry, not from top-level
     # This section is kept for backward compatibility with non-TRS fields
 
-    interest_fraction_val = final_result.get("Interest_fraction", []) if not detect_oil(details.get("document_type", "")) else []
-    if not isinstance(interest_fraction_val, list):
-        interest_fraction_val = [str(interest_fraction_val)] if interest_fraction_val else []
+    interest_fraction_val = parse_mixed_list_format(final_result.get("Interest_fraction", [])) if not detect_oil(details.get("document_type", "")) else []
     interest_fraction_val = clean_empty_lists(interest_fraction_val)
 
     # Generate TRS_Doc_Code_List as array of all VALID TRS_Row_Code values in the document
-    if enable_trs_validation and trs_validation_results:
-        # Only include TRS codes for valid entries
-        trs_doc_code_list_val = []
-        for i, trs_detail in enumerate(trs_details_list):
-            if i < len(trs_validation_results) and trs_validation_results[i].is_valid:
-                township = trs_detail.get("Township", "")
-                rng = trs_detail.get("Range", "")
-                section = trs_detail.get("Section", "")
-                county = trs_detail.get("County", "")
-                
-                # Clean up the values before generating TRS code
-                if township:
-                    township = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
-                if rng:
-                    rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
-                if not county and details:
-                    county = details.get("county", "")
-                
-                trs_code = _trs_row_code(details, township, rng, section, county)
-                if trs_code:
-                    trs_doc_code_list_val.append(trs_code)
-    else:
-        # If validation is disabled, include all TRS codes
-        trs_doc_code_list_val = _generate_all_trs_row_codes(final_result)
+    # Since we've already filtered trs_details_list to only include valid entries,
+    # we can generate TRS codes for all entries in the list
+    trs_doc_code_list_val = []
+    for trs_detail in trs_details_list:
+        if isinstance(trs_detail, dict):
+            township = trs_detail.get("Township", "")
+            rng = trs_detail.get("Range", "")
+            section = trs_detail.get("Section", "")
+            county = trs_detail.get("County", "")
+            
+            # Clean up the values before generating TRS code
+            if township:
+                township = township.lower().replace("north", "N").replace("south", "S").replace(" ", "").upper()
+            if rng:
+                rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
+            if not county and details:
+                county = details.get("county", "")
+            
+            trs_code = _trs_row_code(details, township, rng, section, county)
+            if trs_code:
+                trs_doc_code_list_val.append(trs_code)
     
     trs_doc_code_list_val = clean_empty_lists(trs_doc_code_list_val)
-
-    reservation_val = final_result.get("reservation", [])
-    if not isinstance(reservation_val, list):
-        reservation_val = [str(reservation_val)] if reservation_val else []
+    reservation_val = parse_mixed_list_format(final_result.get("reserve_retain", []))
     reservation_val = clean_empty_lists(reservation_val)
     
     # Handle granting_language as complete list for each row (not iterating)
-    granting_language_val = details.get("granting_language", [])
-    if not isinstance(granting_language_val, list):
-        granting_language_val = [str(granting_language_val)] if granting_language_val else []
+    granting_language_val = parse_mixed_list_format(details.get("granting_language", []))
     granting_language_val = clean_empty_lists(granting_language_val)
     
     # Handle Ordered_Adjudged_Decreed as complete list for each row (not iterating)
-    ordered_adjudged_val = final_result.get("judgment_description", [])
-    if not isinstance(ordered_adjudged_val, list):
-        ordered_adjudged_val = [str(ordered_adjudged_val)] if ordered_adjudged_val else []
+    ordered_adjudged_val = parse_mixed_list_format(final_result.get("judgment_description", []))
     ordered_adjudged_val = clean_empty_lists(ordered_adjudged_val)
     
     # Handle Subject_to as iterating field (keep existing behavior)
-    subject_to_val = final_result.get("subject_to", [])
-    if not isinstance(subject_to_val, list):
-        subject_to_val = [str(subject_to_val)] if subject_to_val else []
+    subject_to_val = parse_mixed_list_format(final_result.get("subject_to", []))
     subject_to_val = clean_empty_lists(subject_to_val)
     
     #if subject_to_val still empty, then use subject_to from deed_details
-    if not subject_to_val:
-        subject_to_val = deed_details.get("subject_to", [])
-        if not isinstance(subject_to_val, list):
-            subject_to_val = [str(subject_to_val)] if subject_to_val else []
-        subject_to_val = clean_empty_lists(subject_to_val)
+    # if not subject_to_val:
+    #     subject_to_val = parse_mixed_list_format(deed_details.get("subject_to", []))
+    #     subject_to_val = clean_empty_lists(subject_to_val)
     
 
     lease_term = lease_details.get("lease_primary_term", lease_details.get("lease_term", ""))
@@ -966,53 +1031,40 @@ def convert_final_result_to_excel(
     
     # Calculate max rows needed for iterating fields (excluding Aliquot which is now per-TRS)
     # Note: granting_language_val, ordered_adjudged_val, and interest_fraction_val are now complete lists per row
-    max_iterating_rows = max(
-        len(reservation_val),
-        1  # At least 1 row
-    )
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.info(f"Creating Excel with {num_trs_rows} rows (one per valid TRS entry)")
+    if enable_trs_validation:
+        logger.info("TRS validation was enabled - only valid TRS entries will create rows")
+    else:
+        logger.info("TRS validation was disabled - all TRS entries with Township and Range will create rows")
     
-    total_rows = max(num_trs_rows, max_iterating_rows, 1)
+    total_rows = max(num_trs_rows, 1)
 
     for row_index in range(total_rows):
         # ----------------------- TRS-specific fields -----------------------
-        trs_is_valid = False
+        # Since we've already filtered trs_details_list to only include valid entries,
+        # all entries in the list are valid TRS entries
         if row_index < num_trs_rows:
             trs = trs_details_list[row_index]
             
-            # Check if this TRS entry is valid (if validation was performed)
-            if enable_trs_validation and row_index < len(trs_validation_results):
-                trs_is_valid = trs_validation_results[row_index].is_valid
-            else:
-                # If validation is disabled, consider all TRS entries as valid
-                trs_is_valid = not enable_trs_validation
+            township = trs.get("Township", "")
+            rng = trs.get("Range", "")
+            section = trs.get("Section", "")
+            county = trs.get("County", "")
             
-            # Only populate TRS fields if validation passed or validation is disabled
-            if trs_is_valid:
-                township = trs.get("Township", "")
-                rng = trs.get("Range", "")
-                section = trs.get("Section", "")
-                county = trs.get("County", "")
-                
-                # Get Aliquot from this specific TRS_details entry
-                trs_aliquot = trs.get("aliquot", "")
-                if trs_aliquot:
-                    # Standardize the aliquot value
-                    if isinstance(trs_aliquot, list):
-                        standardized_aliquots = standardize_aliquot(trs_aliquot)
-                        trs_aliquot = ", ".join(standardized_aliquots) if standardized_aliquots else ""
-                    else:
-                        # Single aliquot value - standardize it
-                        aliquot = str(trs_aliquot).replace('½', '2')
-                        aliquot = aliquot.replace('1/2', '2')
-                        aliquot = aliquot.replace('/2', '2')
-                        # Remove quarters (1/4 and /4)
-                        aliquot = aliquot.replace('1/4', '')
-                        aliquot = aliquot.replace('/4', '')
-                        aliquot = aliquot.replace('4', '')
-                        trs_aliquot = aliquot.replace(' ', '')
+            # Get Aliquot from this specific TRS_details entry
+            trs_aliquot_raw = trs.get("aliquot", "")
+            if trs_aliquot_raw:
+                # Parse the aliquot value (handle mixed formats)
+                trs_aliquot_list = parse_mixed_list_format(trs_aliquot_raw)
+                if trs_aliquot_list:
+                    # Standardize the aliquot values
+                    standardized_aliquots = standardize_aliquot(trs_aliquot_list)
+                    trs_aliquot = ", ".join(standardized_aliquots) if standardized_aliquots else ""
+                else:
+                    trs_aliquot = ""
             else:
-                # TRS validation failed - leave TRS fields empty
-                township = rng = section = county = ""
                 trs_aliquot = ""
         else:
             township = rng = section = county = ""
@@ -1023,29 +1075,28 @@ def convert_final_result_to_excel(
         if rng:
             rng = rng.lower().replace("east", "E").replace("west", "W").replace(" ", "").upper()
 
-        # If no county in TRS details, use document-level county (only if TRS is valid)
-        if not county and details and trs_is_valid:
+        # If no county in TRS details, use document-level county
+        if not county and details:
             county = details.get("county", "")
 
         # Handle different field filling strategies
         
         row: Dict[str, Any] = {
-            # TRS-specific (may be blank) - Only populate if TRS is valid
-            "Township": township if trs_is_valid else "",
-            "Range": rng if trs_is_valid else "",
-            "Section": section if trs_is_valid else "",
-            "Simplified TRS": _simplified_trs(township, rng, section) if trs_is_valid else "",
-            "TRS_Row_Code": _trs_row_code(details, township, rng, section, county) if trs_is_valid else "",
+            # TRS-specific (may be blank) - All entries are valid since we filtered out invalid ones
+            "Township": township,
+            "Range": rng,
+            "Section": section,
+            "Simplified TRS": _simplified_trs(township, rng, section),
+            "TRS_Row_Code": _trs_row_code(details, township, rng, section, county),
 
             # TRS-SPECIFIC FIELDS - Aliquot now comes from each TRS_details entry
-            "Aliquot": trs_aliquot if trs_is_valid else "",
+            "Aliquot": trs_aliquot,
             
             # LIST FIELDS - Fill each row with the same complete list
             "Granting_Language": granting_language_val,
             "Interest fraction": interest_fraction_val,
             "Ordered_Adjudged_Decreed": ordered_adjudged_val,
-            
-            # ITERATING FIELDS - Fill each row with different values
+
             "Reservation": reservation_val,
             "Subject_to": subject_to_val,
             

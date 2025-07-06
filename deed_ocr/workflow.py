@@ -630,6 +630,45 @@ class SimplifiedDeedOCRWorkflow:
                     token_usage["output_tokens"] += pdf_token_info.get("output_tokens", 0)
                     token_usage["total_tokens"] += pdf_token_info.get("total_tokens", 0)
             
+            # Extract TRS details using the new dedicated method
+            trs_extraction_result = None
+            try:
+                logger.info("Extracting TRS details using Gemini-2.5-Pro...")
+                trs_extraction_result = self._retry_operation(
+                    self.ocr_engine.extract_trs_details,
+                    str(original_pdf_path)
+                )
+                
+                # Add TRS extraction token usage to total
+                if trs_extraction_result and isinstance(trs_extraction_result, dict) and "token_usage" in trs_extraction_result:
+                    trs_token_info = trs_extraction_result["token_usage"]
+                    if isinstance(trs_token_info, dict):
+                        token_usage["input_tokens"] += trs_token_info.get("input_tokens", 0)
+                        token_usage["output_tokens"] += trs_token_info.get("output_tokens", 0)
+                        token_usage["total_tokens"] += trs_token_info.get("total_tokens", 0)
+                
+                # Save TRS extraction result
+                if trs_extraction_result and isinstance(trs_extraction_result, dict) and "error" not in trs_extraction_result:
+                    trs_extraction_file = pdf_output_dir / "trs_extraction_gemini_pro.json"
+                    with open(trs_extraction_file, 'w', encoding='utf-8') as f:
+                        json.dump(trs_extraction_result, f, indent=2, ensure_ascii=False)
+                    logger.info(f"TRS extraction results saved to {trs_extraction_file}")
+                
+                logger.info("TRS extraction completed successfully")
+                
+            except Exception as trs_error:
+                error_info = self._handle_api_error(trs_error, "TRS extraction")
+                logger.error(f"Error extracting TRS details: {str(trs_error)}")
+                
+                # Save TRS extraction error
+                try:
+                    trs_error_file = pdf_output_dir / "trs_extraction_error.json"
+                    with open(trs_error_file, 'w', encoding='utf-8') as f:
+                        json.dump(error_info, f, indent=2, ensure_ascii=False)
+                    logger.info(f"TRS extraction error saved to {trs_error_file}")
+                except Exception as save_error:
+                    logger.error(f"Could not save TRS extraction error: {str(save_error)}")
+            
             # Save full PDF analysis result
             if pdf_result and isinstance(pdf_result, dict) and "error" not in pdf_result:
                 full_pdf_file = pdf_output_dir / "full_pdf_analysis.json"
@@ -638,7 +677,7 @@ class SimplifiedDeedOCRWorkflow:
             
                 # Create final merged result
                 logger.info("Creating final merged result")
-                final_result = self._create_final_result(pdf_output_dir, pdf_result, result.pages_data)
+                final_result = self._create_final_result(pdf_output_dir, pdf_result, result.pages_data, trs_extraction_result)
                 
                 # Apply post-processing to final result
                 logger.info("Applying post-processing to final result")
@@ -769,7 +808,7 @@ class SimplifiedDeedOCRWorkflow:
         
         logger.info(f"Results saved to {pdf_output_dir}")
 
-    def _create_final_result(self, pdf_output_dir: Path, full_pdf_result: Dict[str, Any], pages_data: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _create_final_result(self, pdf_output_dir: Path, full_pdf_result: Dict[str, Any], pages_data: List[Dict[str, Any]], trs_extraction_result: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         """
         Create final result with specific merge logic.
         
@@ -777,6 +816,7 @@ class SimplifiedDeedOCRWorkflow:
             pdf_output_dir: Directory containing the results
             full_pdf_result: Results from full PDF analysis
             pages_data: Results from individual page processing
+            trs_extraction_result: Results from dedicated TRS extraction using Gemini-2.5-Pro
             
         Returns:
             Final merged result dictionary
@@ -938,21 +978,54 @@ class SimplifiedDeedOCRWorkflow:
         
         final_result["TRS"] = final_trs
         
+        # Handle TRS_details with priority given to the dedicated TRS extraction
+        final_trs_details = []
+        
+        # Priority 1: Use TRS_details from dedicated Gemini-2.5-Pro extraction if available
+        if trs_extraction_result and isinstance(trs_extraction_result, dict) and "TRS_details" in trs_extraction_result:
+            gemini_pro_trs_details = trs_extraction_result["TRS_details"]
+            if isinstance(gemini_pro_trs_details, list):
+                final_trs_details.extend(gemini_pro_trs_details)
+                logger.info(f"Using {len(gemini_pro_trs_details)} TRS_details from Gemini-2.5-Pro extraction")
+            elif gemini_pro_trs_details:
+                final_trs_details.append(gemini_pro_trs_details)
+                logger.info("Using single TRS_details from Gemini-2.5-Pro extraction")
+        
+        # Priority 2: If no TRS_details from Gemini-2.5-Pro, use from full_pdf_analysis
+        if not final_trs_details and "TRS_details" in final_result:
+            pdf_trs_details = final_result["TRS_details"]
+            if isinstance(pdf_trs_details, list):
+                final_trs_details.extend(pdf_trs_details)
+                logger.info(f"Using {len(pdf_trs_details)} TRS_details from full PDF analysis")
+            elif pdf_trs_details:
+                final_trs_details.append(pdf_trs_details)
+                logger.info("Using single TRS_details from full PDF analysis")
+        
+        # Priority 3: If still no TRS_details, use from pages
+        if not final_trs_details and pages_trs_details:
+            final_trs_details.extend(pages_trs_details)
+            logger.info(f"Using {len(pages_trs_details)} TRS_details from page analysis")
+        
+        # Remove duplicates and set final TRS_details
+        final_result["TRS_details"] = self._remove_duplicates_from_object_list(final_trs_details)
+        
         # Use all collected fields from pages
         final_result["reserve_retain"] = pages_reserve_retain
         final_result["oil_mineral"] = pages_oil_mineral
         final_result["judgment_description"] = pages_judgment_description
         final_result["aliquot"] = pages_aliquot
         final_result["Interest_fraction"] = pages_interest_fraction
-        final_result["TRS_details"] = self._remove_duplicates_from_object_list(pages_trs_details)
         final_result["subject_to"] = pages_subject_to
+        
+        # Add metadata about TRS source
+        final_result["TRS_extraction_source"] = "gemini-2.5-pro" if (trs_extraction_result and isinstance(trs_extraction_result, dict) and "TRS_details" in trs_extraction_result and trs_extraction_result["TRS_details"]) else "full_pdf_analysis"
         
         logger.info(f"Created final result with {len(final_legal_descriptions)} legal descriptions, "
                    f"{len(final_trs)} TRS entries, {len(pages_reserve_retain)} reserve_retain entries, "
                    f"{len(pages_oil_mineral)} oil_mineral entries, {len(pages_judgment_description)} judgment_description entries, "
                    f"{len(pages_aliquot)} aliquot entries, {len(pages_interest_fraction)} Interest_fraction entries, "
                    f"{len(pages_subject_to)} subject_to entries, "
-                   f"and {len(pages_trs_details)} TRS_details entries")
+                   f"and {len(final_result['TRS_details'])} TRS_details entries (source: {final_result['TRS_extraction_source']})")
         
         return final_result
 

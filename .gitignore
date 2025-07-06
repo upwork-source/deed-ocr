@@ -9,7 +9,8 @@ venv/
 ENV/
 .venv/
 
-
+gemini.py
+regenerate_excel_outputs.py
 # Testing
 .coverage
 .pytest_cache/

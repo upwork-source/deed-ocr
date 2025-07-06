@@ -441,30 +441,26 @@ Output Format:
    "reserve_retain":["<sentence contains any of the terms similar or equal to reservation,exception,or retain.>"],
    "oil_mineral":["sentence where either "oil" or "minerals" are mentioned"],
    "aliquot":["<Aliquot if any, description found in most documents,such as metes and bounds, lot/block references all.">"],
-   "subject_to":["<sentence that include the phrase "subject to," focusing on documented encumbrances or reservations.>"],
-   "Interest_fraction":"[<sentence that include if the extent of interest transferred from the grantor to the grantee(s)>]",
+   "subject_to":["<sentence that include the phrase "subject to" focusing on documented encumbrances.>"],
+   "Interest_fraction":"[<sentence that include number or percentage of interest transferred from the grantor to the grantee(s)> e.g "Grantsor, his heirs and assigns, an undivided 1/8th interest"]",
    "grantors_interest_mentioned":"<sentence provide an excerpt where there is a declaration of the grantor conveying "all" of their interest, which might refer broadly to conveying all the real property or all the parcel of land described>",
    "TRS":[
          "<Township/Range/Section reference 1, e.g.Township 7 North, Range 58 West , T2N R3W S14>",
          "<Township/Range/Section reference 2>"
       ]
-    TRS_details:[
-        {
-            "Township":"<Township number> e.g 10N",
-            "Range":"<Range number> e.g 59W",
-            "Section":"<Single Section number> e.g 10",
-            "TRS":"<Township/Range/Section reference, e.g. T2N R3W S14>",
-            "aliquot":"<Standardized aliquot term that refers to this TRS e.g. SE,SESE, NW,E2NW, Lot 1 etc.>",
-            "County":"<County name for related to the TRS, dont include the state name> e.g Weld,Dodge,etc (comma separated if multiple counties)",
-        }, // if there are multiple TRS, include all in the array
-    ]
 }
 
 Instructions:
 1. Extract ALL text exactly as it appears in the document for "full_text"
-2. Use empty String or None for any fields not present in the document
-3. Aliquot in TRS_details should be standardized remove 1/4 and /4 , and replace 1/2 with 2 for example : S½ -> S2, "The East Half of the Northwest Quarter" -> "E2NW",SW1/4NE1/4 -> "SWNE", "E1/2NW1/4" -> "E2NW", "E/2NW/4" -> "E2NW", "E2NW", "E1/2 NW" -> "E2NW
-4. Each TRS Details should be unique and not repeated"""),
+2. Use empty String or None for any fields not present in the document, 
+
+IMPORTANT: 
+The fields reserve_retain, Interest_fraction, and subject_to must contain UNIQUE content only. Each sentence should appear in only ONE of these three fields. 
+If a sentence could qualify for multiple fields, prioritize placement as follows:
+First priority: reserve_retain (for reservation/exception/retain language)
+Second priority: Interest_fraction (for interest transfer percentages/numbers e.g "Grantsor, his heirs and assigns, an undivided 1/8th interest")
+Third priority: subject_to (for sentence that include the phrase "subject to")
+"""),
                     ],
                 ),
             ]
@@ -583,12 +579,12 @@ Output Format:
       "granting_language":"[<any sentences that include the land being conveyed by the grantor(or lessor ,plaintiff ,deceased ,stipulating party) for example:""(Grantor) does hereby grant, bargain, sell, convey, transfer, assign, and deliver unto (Grantee) (...) all of (Grantor’s) right, title and interest.>]"
       "reception_number":"<the reception or recording number of the document if any, should be number only>",
       "grantor":[{
-          "name":"<Name of the grantor including aliases,person's estate,trust name,trustee name,etc if any>",
+          "name":"<Name of the grantor INCLUDING aliases,person's estate,trust name,trustee name,etc if any>",
           "address":"<Address of the grantor if any, change the state name to its abbreviation if any>", 
           "type":"<Type of the grantor, e.g.grantor, Lessor ,plaintiff ,Deceased,Stipulating_Party>"
       },// if there are multiple grantees, include all in the array],
       "grantee":[{
-          "name":"<Name of the grantee including aliases,person's estate,trust name,trustee name,etc if any>",
+          "name":"<Name of the grantee INCLUDING aliases,person's estate,trust name,trustee name,etc if any>",
           "address":"<Address of the grantee if any, change the state name to its abbreviation if any>",
           "type":"<Type of the grantee, e.g.grantee, lessee, defendant,Recipients,Stipulating_Party>"
       },// if there are multiple grantees, include all in the array],
@@ -616,7 +612,8 @@ Instructions:
 1. Use None or empty String for any fields not present in the document
 2. Maintain original spelling and capitalization for names
 3. If multiple properties are described, include all in the respective arrays
-4. Add any document-specific fields not covered above as "<other relevant fields>"
+4. for grantor and grantee address, it is important to change the state name to its abbreviation if found in the address
+5. Add any document-specific fields not covered above as "<other relevant fields>"
 
 Grantor and Grantee Guidelines:
 1. Grantor is the party conveying/vesting/transfering/assigning rights or interests in the property. A single grantor name could includes the name of a trust along with the trustee(s) of the trust, or a person (or a deceased person's estate) with their legal representatives such as powers of attorney, executors, administrators, or conservators.
@@ -859,6 +856,188 @@ ocr text: {ocr_text}"""
         except Exception as e:
             logger.error(f"Error processing extracted text with Gemini AI: {str(e)}")
             raise
+
+    def extract_trs_details(self, pdf_path: str) -> Dict[str, Any]:
+        """
+        Extract TRS details from a PDF file using Gemini-2.5-Pro model.
+        
+        Args:
+            pdf_path: Path to the PDF file
+            
+        Returns:
+            Dictionary containing TRS_details array
+        """
+        try:
+            # Read and encode PDF to base64
+            with open(pdf_path, 'rb') as f:
+                pdf_bytes = f.read()
+            
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_bytes(
+                            mime_type="application/pdf",
+                            data=pdf_bytes,
+                        ),
+                        types.Part.from_text(text="""Carefully Extract and structure information from legal property document PDF images
+
+Extract and  structure each Township , Range , Section  , aliquot and county found in the document
+
+Output Format:
+{
+"TRS_details":[
+        {
+            "Township":"<Township number> e.g 10N",
+            "Range":"<Range number> e.g 59W",
+            "Section":"<Single Section number> e.g 10",
+            "TRS":"<Township/Range/Section reference, e.g. T2N R3W S14>",
+            "aliquot":"<Standardized aliquot term that refers to this TRS e.g. SE,SESE, NW,E2NW, Lot 1, All.>",
+            "County":"<County name for related to the TRS, dont include the state name>",
+        }, // if there are multiple TRS, include all in the array
+    ]
+}
+
+Sample Output:
+{
+   "TRS_details":[
+      {
+         "Township":"4N",
+         "Range":"63W",
+         "Section":"12",
+         "TRS":"T4N R63W S12",
+         "aliquot":"W2NW,W2SE",
+         "County":"Weld"
+      },
+      {
+         "Township":"15S",
+         "Range":"42E",
+         "Section":"8",
+         "TRS":"T15S R42E S8",
+         "aliquot":"NENE",
+         "County":"Weld"
+      },
+      {
+         "Township":"2N",
+         "Range":"68W",
+         "Section":"36",
+         "TRS":"T2N R68W S36",
+         "aliquot":"All",
+         "County":"Boulder"
+      },
+      {
+         "Township":"7S",
+         "Range":"95W",
+         "Section":"25",
+         "TRS":"T7S R95W S25",
+         "aliquot":"Lot 1,Lot 2 (40.2),SW,SE,S2,NW,SWNE,NE",
+         "County":"Eagle"
+      }
+   ]
+}
+
+Note:
+Aliquot Standardization Rules
+Apply these transformations to standardize aliquot descriptions:
+1. Replace fractions with numbers:
+- "½" → "2" (e.g., "S½" → "S2")
+ -"¼" → remove entirely (e.g., "SW¼" → "SW")
+
+2. Remove fraction notation:
+- "1/4" → remove (e.g., "SW1/4NE1/4" → "SWNE")
+- "1/2" → "2" (e.g., "E1/2NW1/4" → "E2NW")
+
+3. Handle written descriptions:
+- "½" → "2" (e.g., "S½" → "S2")
+- "The East Half of the Northwest Quarter" → "E2NW" 
+
+Important:
+1. Use empty string for any fields not present in the document
+2. If there is no TRS found in the documents , leave empty string
+3. If multiple sections and multiple counties are referenced, create separate objects for each section and county"""),
+                    ],
+                ),
+            ]
+            
+            generate_content_config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+            )
+            
+            # Use gemini-2.5-pro model specifically for TRS extraction
+            response = self._retry_operation(
+                self._safe_generate_content_with_model,
+                contents,
+                generate_content_config,
+                "gemini-2.5-pro"
+            )
+            
+            # Log and capture token usage
+            token_usage = {}
+            if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                input_tokens = response.usage_metadata.prompt_token_count
+                output_tokens = response.usage_metadata.candidates_token_count
+                total_tokens = response.usage_metadata.total_token_count
+                token_usage = {
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens
+                }
+                logger.info(f"TRS extraction token usage - Input: {input_tokens}, Output: {output_tokens}, Total: {total_tokens}")
+            
+            # Parse JSON response with improved error handling
+            try:
+                result = self._parse_json_response(response.text)
+                result["token_usage"] = token_usage
+                logger.info("Successfully extracted TRS details using Gemini-2.5-Pro")
+                return result
+            except json.JSONDecodeError as json_error:
+                logger.error(f"JSON parsing error in TRS extraction: {json_error}")
+                logger.error(f"Attempting to repair JSON...")
+                try:
+                    result = json_repair.loads(response.text)
+                    result["token_usage"] = token_usage
+                    logger.info("Successfully parsed TRS JSON after repair")
+                    return result
+                except Exception as repair_error:
+                    logger.error(f"TRS JSON repair failed: {repair_error}")
+                    # Return fallback structure
+                    return {
+                        "error": "JSON parsing failed",
+                        "raw_response": response.text,
+                        "TRS_details": [],
+                        "token_usage": token_usage
+                    }
+            
+        except GeminiOCRError:
+            raise  # Re-raise our custom errors
+        except Exception as e:
+            error_info = self._handle_api_error(e, "extract_trs_details")
+            logger.error(f"Unexpected error in extract_trs_details: {str(e)}")
+            raise GeminiOCRError(f"Failed to extract TRS details: {str(e)}", error_info["error_type"], e)
+
+    def _safe_generate_content_with_model(self, contents, config, model_name):
+        """
+        Safely generate content with a specific model and proper error handling.
+        
+        Args:
+            contents: Content to send to Gemini
+            config: Generation configuration
+            model_name: Specific model to use for this request
+            
+        Returns:
+            Generated response
+        """
+        try:
+            response = self.client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+            return response
+        except Exception as e:
+            error_info = self._handle_api_error(e, "generate_content_with_model")
+            logger.error(f"Gemini API error with model {model_name}: {error_info}")
+            raise GeminiOCRError(f"Gemini API call failed with model {model_name}: {str(e)}", error_info["error_type"], e)
 
 
 def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0) -> GeminiOCREngine:
