@@ -1015,6 +1015,157 @@ Important:
             logger.error(f"Unexpected error in extract_trs_details: {str(e)}")
             raise GeminiOCRError(f"Failed to extract TRS details: {str(e)}", error_info["error_type"], e)
 
+    def analyze_mineral_conveyance(self, pdf_path: str, target_property: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Analyze a PDF to determine if it conveys mineral interest for a specific property.
+        
+        Args:
+            pdf_path: Path to the PDF file
+            target_property: Dictionary with Township, Range, Section, aliquot info
+            
+        Returns:
+            Dictionary with detailed conveyance analysis
+        """
+        try:
+            # Read and encode PDF to base64
+            with open(pdf_path, 'rb') as f:
+                pdf_bytes = f.read()
+            
+            target_township = target_property.get('Township', 'N/A')
+            target_range = target_property.get('Range', 'N/A')
+            target_section = target_property.get('Section', 'N/A')
+            target_aliquot = target_property.get('aliquot', 'N/A')
+            target_owners_mi = target_property.get('Owners_MI', 'N/A')
+            target_county = target_property.get('County', 'N/A')
+            
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_bytes(
+                            mime_type="application/pdf",
+                            data=pdf_bytes,
+                        ),
+                        types.Part.from_text(text=f"""Analyze this legal property document to determine if it conveys any interest for the specific target property described below.
+
+TARGET PROPERTY TO MATCH:
+- Township: {target_township}
+- Range: {target_range}
+- Section: {target_section}
+- Aliquot: {target_aliquot}
+
+INITIAL GRANTOR OWNER MI PERCENTAGE:
+{target_owners_mi}
+
+ANALYSIS INSTRUCTIONS:
+1. First, identify ALL properties described in this document
+2. Check if ANY of the properties match or overlap with the target property
+3. Determine if this document conveys, transfers, or assigns Interest
+4. Extract grantor and grantee information
+5. Identify what fraction/percentage of mineral  or any property interest that match with target is being conveyed
+6. Note any reservations by the grantor
+
+Output Format:
+{{
+   "property_match": true/false,
+   "property_descriptions": ["<all legal descriptions found in document>"],
+   "target_property_found": {{
+      "township_match": true/false,
+      "range_match": true/false,
+      "section_match": true/false,
+      "aliquot_overlap": true/false,
+      "matching_description": "<the specific legal description that matches target property>"
+   }},
+   "conveys_interest": true/false,
+   "interest_type": "<type: oil and gas, minerals, oil/gas/minerals,surface etc.>",
+   "document_type": "<document type: deed, lease, assignment, etc.>",
+   "document_date": "<document date in YYYY-MM-DD format if found>",
+   "effective_date": "<effective date in YYYY-MM-DD format if found>",
+   "recording_date": "<recording date in YYYY-MM-DD format if found>",
+   "grantor": {{
+      "name": "<grantor name exactly as written>",
+      "interest_conveyed": "<percentage(if fraction, convert to percentage) being conveyed,number only>",
+      "interest_reserved": "<percentage(if fraction, convert to percentage) reserved by grantor, if any, number only>",
+   }},
+   "grantees": [
+      {{
+         "name": "<grantee name exactly as written>",
+         "interest_received": "<percentage(if fraction, convert to percentage) received,number only>"
+      }}
+   ],
+   "conveyance_analysis": {{
+      "total_interest_conveyed": "<total percentage(if fraction, convert to percentage) conveyed>",
+      "final_grantor_owner_percentage":"<grantor own mi percentage left from initial after conveyed,number only>",
+      "consideration": "<monetary consideration if mentioned>",
+      "special_conditions": "<any special conditions, reservations, or limitations>",
+      "conveyance_language": "<key phrases showing conveyance of mineral interest>"
+   }},
+   "analysis_confidence": "<high/medium/low>",
+   "analysis_notes": "<detailed explanation of why this does/doesn't match and convey interest>"
+}}
+
+CRITICAL MATCHING RULES:
+- property_match = true ONLY if Township, Range, Section all match and aliquot overlaps
+- If grantor "reserves" or "excepts" mineral/interest rights, then conveys_interest = false
+- conveys_interest = true ONLY if document specifically mentions transferring mineral rights, oil and gas rights, mineral interests , surface or any
+- if grantees join as tenant, put it as same object , and join there name in field name ,there interest_received should total all of them
+- Be very precise about fractions - look for "1/2", "undivided 1/8", "50%", etc.
+"""),
+                    ],
+                ),
+            ]
+            
+            generate_content_config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+            )
+            
+            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config,"gemini-2.5-pro")
+            
+            # Log token usage
+            token_usage = {}
+            if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                input_tokens = response.usage_metadata.prompt_token_count
+                output_tokens = response.usage_metadata.candidates_token_count
+                total_tokens = response.usage_metadata.total_token_count
+                token_usage = {
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens
+                }
+                logger.info(f"Mineral conveyance analysis token usage - Input: {input_tokens}, Output: {output_tokens}, Total: {total_tokens}")
+            
+            # Parse JSON response
+            try:
+                result = self._parse_json_response(response.text)
+                result["token_usage"] = token_usage
+                logger.info("Successfully analyzed mineral conveyance using Gemini AI")
+                return result
+            except json.JSONDecodeError as json_error:
+                logger.error(f"JSON parsing error in mineral conveyance analysis: {json_error}")
+                logger.error(f"Attempting to repair JSON...")
+                try:
+                    result = json_repair.loads(response.text)
+                    result["token_usage"] = token_usage
+                    logger.info("Successfully parsed mineral conveyance JSON after repair")
+                    return result
+                except Exception as repair_error:
+                    logger.error(f"Mineral conveyance JSON repair failed: {repair_error}")
+                    # Return fallback structure
+                    return {
+                        "error": "JSON parsing failed",
+                        "raw_response": response.text,
+                        "property_match": False,
+                        "conveys_mineral_interest": False,
+                        "token_usage": token_usage
+                    }
+            
+        except GeminiOCRError:
+            raise  # Re-raise our custom errors
+        except Exception as e:
+            error_info = self._handle_api_error(e, "analyze_mineral_conveyance")
+            logger.error(f"Unexpected error in analyze_mineral_conveyance: {str(e)}")
+            raise GeminiOCRError(f"Failed to analyze mineral conveyance: {str(e)}", error_info["error_type"], e)
+
     def _safe_generate_content_with_model(self, contents, config, model_name):
         """
         Safely generate content with a specific model and proper error handling.

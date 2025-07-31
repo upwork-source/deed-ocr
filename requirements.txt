@@ -12,6 +12,8 @@ pandas
 google-genai
 json-repair
 geopandas
+requests
+beautifulsoup4
 
 # Optional TRS validation dependencies (install manually if needed)
 # geopandas>=0.14.0,<1.0.0  # For TRS validation against PLSS geodatabase

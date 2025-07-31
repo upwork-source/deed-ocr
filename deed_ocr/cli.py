@@ -38,7 +38,13 @@ def find_pdf_files(input_path: Path, recursive: bool = False) -> List[Path]:
     return sorted(pdf_files)
 
 
-@click.command()
+@click.group()
+def cli():
+    """Deed OCR toolkit - Extract legal descriptions from deed PDFs and search county records."""
+    pass
+
+
+@cli.command()
 @click.option(
     "--input", "-i",
     "input_path",
@@ -144,7 +150,7 @@ def find_pdf_files(input_path: Path, recursive: bool = False) -> List[Path]:
     is_flag=True,
     help="Stage-2 processing: Process all PDFs in folder with high-accuracy, create Index_Output.xlsx and doc_texts subfolder",
 )
-def main(
+def process(
     input_path: Path,
     out_dir: Path,
     recursive: bool,
@@ -559,5 +565,184 @@ def main(
         raise
 
 
+@cli.command()
+@click.option(
+    "--document-number", "-d",
+    help="Document number to search for",
+)
+@click.option(
+    "--start-date", "-s",
+    help="Start recording date (MM/DD/YYYY format)",
+)
+@click.option(
+    "--end-date", "-e",
+    help="End recording date (MM/DD/YYYY format)",
+)
+@click.option(
+    "--grantor", "-g",
+    help="Grantor name to search for",
+)
+@click.option(
+    "--grantee",
+    help="Grantee name to search for",
+)
+@click.option(
+    "--document-type", "-t",
+    help="Document type (e.g., 'OIL & GAS LEASE', 'DEED', etc.)",
+)
+@click.option(
+    "--section",
+    help="Section number for PLSS search",
+)
+@click.option(
+    "--township",
+    help="Township for PLSS search",
+)
+@click.option(
+    "--range",
+    help="Range for PLSS search",
+)
+@click.option(
+    "--output", "-o",
+    type=click.Path(path_type=Path),
+    help="Output file path for results (default: print to console)",
+)
+@click.option(
+    "--page", "-p",
+    type=int,
+    default=1,
+    help="Page number for results (default: 1)",
+)
+@click.option(
+    "--jsessionid",
+    help="Weld County session ID (default: use WELD_JSESSIONID env var)",
+)
+@click.option(
+    "--verbose", "-v",
+    is_flag=True,
+    help="Enable verbose output",
+)
+def weld_search(
+    document_number: str,
+    start_date: str,
+    end_date: str,
+    grantor: str,
+    grantee: str,
+    document_type: str,
+    section: str,
+    township: str,
+    range: str,
+    output: Path,
+    page: int,
+    jsessionid: str,
+    verbose: bool,
+):
+    """
+    Search Weld County Recorder records.
+    
+    Search the Weld County Recorder's office database for records matching
+    the specified criteria. Results are returned as structured JSON data.
+    
+    Examples:
+    
+        # Search by document number
+        deed-ocr weld-search --document-number 4977647
+        
+        # Search by grantor and date range
+        deed-ocr weld-search --grantor "WICKSTROM DONALD L" --start-date "12/12/2002"
+        
+        # Search by legal description (Section, Township, Range)
+        deed-ocr weld-search --section 26 --township 7 --range 60
+        
+        # Save results to file
+        deed-ocr weld-search --grantor "SMITH" --output results.json
+    
+    Note: You must set WELD_JSESSIONID environment variable or use --jsessionid option.
+    Get this value from your browser's developer tools when logged into the Weld County site.
+    """
+    import json
+    from deed_ocr.utils.weld_search import search_weld_records, WeldCountySearchError
+    
+    # Build search parameters
+    search_params = {}
+    
+    if document_number:
+        search_params["field_DocumentNumberID"] = document_number
+    
+    if start_date:
+        search_params["field_RecordingDateID_DOT_StartDate"] = start_date
+    
+    if end_date:
+        search_params["field_RecordingDateID_DOT_EndDate"] = end_date
+    
+    if grantor:
+        search_params["field_GrantorID-holderInput"] = grantor
+        search_params["field_GrantorID-holderValue"] = grantor
+    
+    if grantee:
+        search_params["field_GranteeID"] = grantee
+    
+    if document_type:
+        search_params["field_selfservice_documentTypes"] = document_type
+    
+    if section:
+        search_params["field_PLSSLegalID_DOT_Section"] = section
+    
+    if township:
+        search_params["field_PLSSLegalID_DOT_Township"] = township
+    
+    if range:
+        search_params["field_PLSSLegalID_DOT_Range"] = range
+    
+    # Check if any search criteria provided
+    if not search_params:
+        raise click.ClickException(
+            "No search criteria provided. Use --help to see available options."
+        )
+    
+    if verbose:
+        click.echo("🔍 Searching Weld County records...")
+        click.echo(f"Search parameters: {search_params}")
+    
+    try:
+        # Perform the search
+        results = search_weld_records(search_params, jsessionid, page)
+        
+        if verbose:
+            click.echo(f"✅ Found {len(results)} results")
+        
+        # Output results
+        if output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with open(output, 'w', encoding='utf-8') as f:
+                json.dump(results, f, indent=2)
+            click.echo(f"💾 Results saved to: {output}")
+        else:
+            # Print to console
+            if results:
+                click.echo(json.dumps(results, indent=2))
+            else:
+                click.echo("No results found.")
+        
+        # Summary
+        if verbose and results:
+            click.echo(f"\n📊 Search Summary:")
+            doc_types = {}
+            for result in results:
+                doc_type = result.get('document_type', 'Unknown')
+                doc_types[doc_type] = doc_types.get(doc_type, 0) + 1
+            
+            for doc_type, count in sorted(doc_types.items()):
+                click.echo(f"  {doc_type}: {count}")
+    
+    except WeldCountySearchError as e:
+        raise click.ClickException(f"Search failed: {e}")
+    except Exception as e:
+        if verbose:
+            import traceback
+            traceback.print_exc()
+        raise click.ClickException(f"Unexpected error: {e}")
+
+
 if __name__ == "__main__":
-    main() 
+    cli() 
