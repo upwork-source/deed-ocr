@@ -1173,6 +1173,313 @@ def load_initial_data(input_file: Path) -> List[Dict[str, Any]]:
         raise
 
 
+def parse_percentage(percentage_str: str) -> float:
+    """
+    Parse percentage string to float.
+    
+    Args:
+        percentage_str: String like "4.17%" or "100.00%"
+        
+    Returns:
+        Float percentage value (e.g., 4.17 for "4.17%")
+    """
+    if not percentage_str or percentage_str.strip() == "":
+        return 0.0
+    
+    try:
+        # Remove % sign and convert to float
+        clean_str = str(percentage_str).replace('%', '').strip()
+        return float(clean_str)
+    except:
+        return 0.0
+
+
+def get_final_ownership_from_results(combined_results: Dict[str, Any], reception_number: str) -> Dict[str, float]:
+    """
+    Get final ownership percentages from results to determine who actually retains ownership.
+    
+    Args:
+        combined_results: Combined results data
+        reception_number: Reception number to look up
+        
+    Returns:
+        Dictionary mapping owner names to their final MI percentages
+    """
+    final_ownership = {}
+    
+    try:
+        # Check if this is a single property result or multiple properties result
+        if "individual_property_results" in combined_results:
+            # Multiple properties format
+            property_results = combined_results.get("individual_property_results", {})
+            for prop_data in property_results.values():
+                initial_data = prop_data.get("initial_data", {})
+                if initial_data.get("reception_number") == reception_number:
+                    grantor_results = prop_data.get("individual_grantor_results", {})
+                    break
+            else:
+                return final_ownership
+        else:
+            # Single property format
+            initial_data = combined_results.get("initial_data", {})
+            if initial_data.get("reception_number") != reception_number:
+                return final_ownership
+            grantor_results = combined_results.get("individual_grantor_results", {})
+        
+        # Extract final ownership from grantor results
+        for grantor_name, grantor_data in grantor_results.items():
+            # Check final ownership from results
+            json_final_ownership = grantor_data.get("final_ownership", [])
+            for owner_data in json_final_ownership:
+                owner_name = owner_data.get("Owner", "")
+                mi_decimal = owner_data.get("Decimal", 0.0)
+                if owner_name and mi_decimal > 0:
+                    final_ownership[owner_name] = mi_decimal * 100  # Convert to percentage
+            
+            # Check if grantor retains any interest from processing log
+            processing_log = grantor_data.get("processing_log", [])
+            if processing_log:
+                last_generation = processing_log[-1]
+                current_percentages = last_generation.get("current_percentages", {})
+                grantor_final_percentage = current_percentages.get(grantor_name, 0.0)
+                if grantor_final_percentage > 0:
+                    final_ownership[grantor_name] = grantor_final_percentage
+    
+    except Exception as e:
+        logger.warning(f"Could not determine final ownership from results: {e}")
+    
+    return final_ownership
+
+
+def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]]:
+    """
+    Extract all ownership data from chain_of_title.csv files in results directory.
+    
+    Args:
+        results_dir: Path to Stage 3 results directory
+        
+    Returns:
+        List of ownership records
+    """
+    all_ownership_records = []
+    
+    # Find all chain of title files
+    chain_files = list(results_dir.rglob("chain_of_title.csv"))
+    
+    if not chain_files:
+        logger.warning(f"No chain_of_title.csv files found in {results_dir}")
+        return []
+    
+    # Look for combined results files for property information
+    combined_results_file = results_dir / "ALL_PROPERTIES_combined_results.json"
+    if not combined_results_file.exists():
+        combined_results_file = results_dir / "combined_final_results.json"
+    
+    # Load combined results for cross-referencing
+    combined_results = {}
+    if combined_results_file.exists():
+        try:
+            with open(combined_results_file, 'r') as f:
+                combined_results = json.load(f)
+        except Exception as e:
+            logger.warning(f"Could not load combined results: {e}")
+    
+    # Process each chain of title file
+    for chain_file in chain_files:
+        logger.info(f"Processing chain file: {chain_file}")
+        
+        # Extract property info from path
+        # Path format: results_dir/PROPERTY_X_RECEPTION/GRANTOR_X_NAME/chain_of_title.csv
+        path_parts = chain_file.parts
+        property_part = None
+        for part in path_parts:
+            if part.startswith("PROPERTY_") and "_" in part:
+                property_part = part
+                break
+        
+        if not property_part:
+            logger.warning(f"Could not extract property info from path: {chain_file}")
+            continue
+        
+        # Extract reception number
+        parts = property_part.split("_")
+        if len(parts) < 3:
+            logger.warning(f"Could not extract reception number from: {property_part}")
+            continue
+        
+        reception_number = parts[2]
+        
+        # Get property info from combined results
+        property_info = {
+            "reception_number": reception_number,
+            "Township": "",
+            "Range": "",
+            "Section": "",
+            "aliquot": "",
+            "ownership_date": "",
+            "gross_acreage": 0
+        }
+        
+        # Try to get additional info from combined results
+        if combined_results:
+            # Check if this is a single property result or multiple properties result
+            if "individual_property_results" in combined_results:
+                # Multiple properties format
+                property_results = combined_results.get("individual_property_results", {})
+                for prop_data in property_results.values():
+                    initial_data = prop_data.get("initial_data", {})
+                    if initial_data.get("reception_number") == reception_number:
+                        property_info.update({
+                            "Township": initial_data.get("Township", ""),
+                            "Range": initial_data.get("Range", ""),
+                            "Section": initial_data.get("Section", ""),
+                            "aliquot": initial_data.get("aliquot", ""),
+                            "ownership_date": initial_data.get("Document_Date", ""),
+                            "gross_acreage": initial_data.get("Gross_Acreage", 0)
+                        })
+                        break
+            else:
+                # Single property format
+                initial_data = combined_results.get("initial_data", {})
+                if initial_data.get("reception_number") == reception_number:
+                    property_info.update({
+                        "Township": initial_data.get("Township", ""),
+                        "Range": initial_data.get("Range", ""),
+                        "Section": initial_data.get("Section", ""),
+                        "aliquot": initial_data.get("aliquot", ""),
+                        "ownership_date": initial_data.get("Document_Date", ""),
+                        "gross_acreage": initial_data.get("Gross_Acreage", 0)
+                    })
+        
+        # Get final ownership from results to determine who actually retains ownership
+        final_ownership_percentages = get_final_ownership_from_results(combined_results, reception_number)
+        
+        # Read the chain of title CSV
+        try:
+            with open(chain_file, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                
+                for row in reader:
+                    # Parse MI percentages
+                    mi_grantee = parse_percentage(row.get('MI Grantee', ''))
+                    mi_grantor = parse_percentage(row.get('MI Grantor', ''))
+                    
+                    grantee = row.get('Grantee', '').strip()
+                    grantor = row.get('Grantor', '').strip()
+                    recording_date = row.get('Recording Date', '').strip()
+                    
+                    # Only include grantees with mineral interest (final owners from conveyances)
+                    if grantee and mi_grantee > 0:
+                        # Verify this grantee is in final ownership from results
+                        if grantee in final_ownership_percentages:
+                            # Use the percentage from results (more accurate) or CSV as fallback
+                            final_mi_percentage = final_ownership_percentages.get(grantee, mi_grantee)
+                            estimated_nma = property_info["gross_acreage"] * (final_mi_percentage / 100.0)
+                            
+                            record = {
+                                "OGL Reception Number": property_info["reception_number"],
+                                "Owner": grantee,
+                                "Township": property_info["Township"],
+                                "Range": property_info["Range"],
+                                "Section": property_info["Section"],
+                                "Aliquot": property_info["aliquot"],
+                                "Ownership_Date": recording_date or property_info["ownership_date"],
+                                "Gross_Acreage": property_info["gross_acreage"],
+                                "Owner's MI%": f"{final_mi_percentage:.2f}%",
+                                "Estimated NMA": round(estimated_nma, 2)
+                            }
+                            
+                            all_ownership_records.append(record)
+                            logger.info(f"Added final owner: {grantee} ({final_mi_percentage:.2f}%, {estimated_nma:.2f} NMA)")
+                    
+                    # Only include grantors if they actually retain ownership according to results
+                    elif grantor and not grantee:
+                        if grantor in final_ownership_percentages:
+                            final_mi_percentage = final_ownership_percentages[grantor]
+                            estimated_nma = property_info["gross_acreage"] * (final_mi_percentage / 100.0)
+                            
+                            record = {
+                                "OGL Reception Number": property_info["reception_number"],
+                                "Owner": grantor,
+                                "Township": property_info["Township"],
+                                "Range": property_info["Range"],
+                                "Section": property_info["Section"],
+                                "Aliquot": property_info["aliquot"],
+                                "Ownership_Date": recording_date or property_info["ownership_date"],
+                                "Gross_Acreage": property_info["gross_acreage"],
+                                "Owner's MI%": f"{final_mi_percentage:.2f}%",
+                                "Estimated NMA": round(estimated_nma, 2)
+                            }
+                            
+                            all_ownership_records.append(record)
+                            logger.info(f"Added grantor with retained interest: {grantor} ({final_mi_percentage:.2f}%, {estimated_nma:.2f} NMA)")
+        
+        except Exception as e:
+            logger.error(f"Error reading {chain_file}: {e}")
+            continue
+    
+    logger.info(f"Total ownership records extracted: {len(all_ownership_records)}")
+    return all_ownership_records
+
+
+def export_final_ownership_csv(results_dir: Path, csv_output_path: str):
+    """
+    Export final ownership data to CSV format.
+    
+    Args:
+        results_dir: Path to Stage 3 results directory
+        csv_output_path: Path for output CSV file
+    """
+    logger.info(f"Exporting final ownership to CSV: {csv_output_path}")
+    
+    # Extract ownership data from chain files
+    ownership_records = extract_ownership_from_chain_files(results_dir)
+    
+    if not ownership_records:
+        logger.warning("No ownership records found to export")
+        return
+    
+    # Define CSV columns in the exact order requested
+    columns = [
+        "OGL Reception Number",
+        "Owner",
+        "Township",
+        "Range", 
+        "Section",
+        "Aliquot",
+        "Ownership_Date",
+        "Gross_Acreage",
+        "Owner's MI%",
+        "Estimated NMA"
+    ]
+    
+    csv_path = Path(csv_output_path)
+    with open(csv_path, 'w', newline='', encoding='utf-8') as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=columns)
+        
+        # Write header
+        writer.writeheader()
+        
+        # Write records
+        for record in ownership_records:
+            writer.writerow(record)
+    
+    logger.info(f"CSV exported successfully: {csv_path}")
+    logger.info(f"Total records written: {len(ownership_records)}")
+    
+    # Print summary
+    print(f"\n📊 Final Ownership CSV Export:")
+    print(f"   Output file: {csv_path}")
+    print(f"   Total records: {len(ownership_records)}")
+    
+    if ownership_records:
+        print(f"\n   Final ownership records:")
+        for i, record in enumerate(ownership_records, 1):
+            mi_percentage = record["Owner's MI%"]
+            print(f"     {i}. {record['Owner']} - {mi_percentage} ({record['Estimated NMA']} NMA)")
+            print(f"        Property: T{record['Township']} R{record['Range']} S{record['Section']} (Reception: {record['OGL Reception Number']})")
+
+
 def main():
     """Main function."""
     parser = argparse.ArgumentParser(description='Track mineral interest ownership through time')
@@ -1181,6 +1488,7 @@ def main():
                        'JSON: Single object or array of objects (backward compatibility)')
     parser.add_argument('--output-dir', '-o', default='./stage3_results', 
                        help='Output directory for results (default: ./stage3_results)')
+    parser.add_argument('--export-csv', help='Export final ownership to CSV file after tracking completes (e.g., final_ownership.csv)')
     parser.add_argument('--api-key', help='Google AI API key (or set GOOGLE_AI_API_KEY env var)')
     parser.add_argument('--jsessionid', help='Weld County session ID (or set WELD_JSESSIONID env var)')
     
@@ -1271,6 +1579,14 @@ def main():
                     print(f"  └── Status: ❌ Failed - {property_data.get('error', 'Unknown error')}")
         
         print(f"\nResults directory: {Path(args.output_dir).absolute()}")
+        
+        # Export final ownership to CSV if requested
+        if args.export_csv:
+            try:
+                export_final_ownership_csv(Path(args.output_dir), args.export_csv)
+            except Exception as e:
+                logger.error(f"Error exporting CSV: {str(e)}")
+                print(f"⚠️  Failed to export CSV: {str(e)}")
         
     except KeyboardInterrupt:
         print("\n⚠️  Process interrupted by user")

@@ -1054,7 +1054,7 @@ TARGET PROPERTY TO MATCH:
 - Section: {target_section}
 - Aliquot: {target_aliquot}
 
-INITIAL GRANTOR OWNER MI PERCENTAGE:
+INITIAL GRANTOR OWNER MI PERCENTAGE :
 {target_owners_mi}
 
 ANALYSIS INSTRUCTIONS:
@@ -1105,7 +1105,8 @@ Output Format:
 }}
 
 CRITICAL MATCHING RULES:
-- property_match = true ONLY if Township, Range, Section all match and aliquot overlaps
+- INITIAL GRANTOR OWNER MI PERCENTAGE is assumption , change it if document specifically mention how much interest grantor own
+- property_match = true ONLY if Township, Range, Section all match and aliquot overlaps or if there a statement in document that convey interest "all of the property" something like "ALL MINERAL INTERESTS IN X COUNTY CONVEYED:" even if it is not mentioned in the document
 - If grantor "reserves" or "excepts" mineral/interest rights, then conveys_interest = false
 - conveys_interest = true ONLY if document specifically mentions transferring mineral rights, oil and gas rights, mineral interests , surface or any
 - if grantees join as tenant, put it as same object , and join there name in field name ,there interest_received should total all of them
