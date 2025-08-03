@@ -38,10 +38,178 @@ def find_pdf_files(input_path: Path, recursive: bool = False) -> List[Path]:
     return sorted(pdf_files)
 
 
-@click.group()
-def cli():
-    """Deed OCR toolkit - Extract legal descriptions from deed PDFs and search county records."""
-    pass
+@click.group(invoke_without_command=True)
+@click.option(
+    "--input", "-i",
+    "input_path",
+    type=click.Path(exists=True, path_type=Path),
+    help="Path to input PDF file or folder containing PDFs",
+)
+@click.option(
+    "--output", "-o",
+    "out_dir", 
+    type=click.Path(path_type=Path),
+    help="Output directory for results",
+)
+@click.option(
+    "--recursive", "-r",
+    is_flag=True,
+    help="Process PDFs in subdirectories recursively (only when input is a folder)",
+)
+@click.option(
+    "--ocr-engine",
+    type=click.Choice(["gemini", "vision-gemini"]),
+    default="gemini",
+    help="OCR engine to use: 'gemini' (direct image-to-structure) or 'vision-gemini' (Google Vision OCR + Gemini structure)",
+)
+@click.option(
+    "--api-key",
+    type=str,
+    help="API key for Gemini AI (optional, can use GOOGLE_AI_API_KEY environment variable)",
+)
+@click.option(
+    "--model",
+    type=str,
+    default="gemini-2.5-flash",
+    help="Gemini model to use (default: gemini-2.5-flash)",
+)
+@click.option(
+    "--vision-credentials",
+    type=click.Path(exists=True, path_type=Path),
+    help="Path to Google Cloud Vision service account JSON file (for vision-gemini engine, optional if GOOGLE_APPLICATION_CREDENTIALS is set)",
+)
+@click.option(
+    "--dpi",
+    type=int,
+    default=300,
+    help="Image resolution for PDF conversion (default: 300)",
+)
+@click.option(
+    "--high-accuracy",
+    is_flag=True,
+    help="Enable high-accuracy mode for better OCR results (slower, uses more tokens)",
+)
+@click.option(
+    "--post-process",
+    type=click.Choice(["none", "regex", "nlp"]),
+    default="none",
+    help="Post-processing method for extracted data (default: none)",
+)
+@click.option(
+    "--output-format",
+    type=click.Choice(["json", "txt", "csv"]),
+    default="json",
+    help="Output format (default: json)",
+)
+@click.option(
+    "--separate-folders",
+    is_flag=True,
+    help="Create separate output folders for each PDF (default: single folder with prefixed files)",
+)
+@click.option(
+    "--continue-on-error",
+    is_flag=True,
+    help="Continue processing other PDFs if one fails",
+)
+@click.option(
+    "--verbose", "-v", is_flag=True, help="Enable verbose logging"
+)
+@click.option(
+    "--trs-code-complete-path",
+    type=click.Path(path_type=Path),
+    default=lambda: Path(os.getenv("TRS_CODE_COMPLETE", "")) if os.getenv("TRS_CODE_COMPLETE") else None,
+    help="Path to TRS_CODE_COMPLETE dictionary JSON file for TRS validation (default: TRS_CODE_COMPLETE env var)",
+)
+@click.option(
+    "--trs-code-without-path",
+    type=click.Path(path_type=Path),
+    default=lambda: Path(os.getenv("TRS_CODE_WITHOUT", "")) if os.getenv("TRS_CODE_WITHOUT") else None,
+    help="Path to TRS_CODE_WITHOUT dictionary JSON file for TRS validation (default: TRS_CODE_WITHOUT env var)",
+)
+@click.option(
+    "--counties-json-path",
+    type=click.Path(path_type=Path),
+    default=lambda: Path(os.getenv("COUNTIES_JSON_PATH", "")) if os.getenv("COUNTIES_JSON_PATH") else None,
+    help="Path to counties JSON file for state mapping in TRS validation (default: COUNTIES_JSON_PATH env var)",
+)
+@click.option(
+    "--disable-trs-validation",
+    is_flag=True,
+    help="Disable TRS validation (enabled by default if TRS dictionaries provided)",
+)
+@click.option(
+    "--stage-2",
+    is_flag=True,
+    help="Stage-2 processing: Process all PDFs in folder with high-accuracy, create Index_Output.xlsx and doc_texts subfolder",
+)
+@click.pass_context
+def cli(
+    ctx,
+    input_path: Path,
+    out_dir: Path,
+    recursive: bool,
+    ocr_engine: str,
+    api_key: str,
+    model: str,
+    vision_credentials: Path,
+    dpi: int,
+    high_accuracy: bool,
+    post_process: str,
+    output_format: str,
+    separate_folders: bool,
+    continue_on_error: bool,
+    verbose: bool,
+    trs_code_complete_path: Path,
+    trs_code_without_path: Path,
+    counties_json_path: Path,
+    disable_trs_validation: bool,
+    stage_2: bool,
+):
+    """Deed OCR toolkit - Extract legal descriptions from deed PDFs and search county records.
+    
+    When called without a subcommand, automatically processes PDFs (equivalent to 'process' command).
+    
+    Examples:
+        # Process single PDF (direct usage)
+        deed-ocr -i deed.pdf -o ./results
+        
+        # Process single PDF (explicit command)
+        deed-ocr process -i deed.pdf -o ./results
+        
+        # Search county records
+        deed-ocr weld-search --grantor "SMITH, JOHN"
+    """
+    # If no subcommand is provided and input/output are specified, run process
+    if ctx.invoked_subcommand is None:
+        if input_path and out_dir:
+            # Call the process function directly
+            ctx.invoke(process, 
+                input_path=input_path,
+                out_dir=out_dir,
+                recursive=recursive,
+                ocr_engine=ocr_engine,
+                api_key=api_key,
+                model=model,
+                vision_credentials=vision_credentials,
+                dpi=dpi,
+                high_accuracy=high_accuracy,
+                post_process=post_process,
+                output_format=output_format,
+                separate_folders=separate_folders,
+                continue_on_error=continue_on_error,
+                verbose=verbose,
+                trs_code_complete_path=trs_code_complete_path,
+                trs_code_without_path=trs_code_without_path,
+                counties_json_path=counties_json_path,
+                disable_trs_validation=disable_trs_validation,
+                stage_2=stage_2
+            )
+        elif input_path or out_dir:
+            # Only one of input/output provided
+            raise click.ClickException("Both --input and --output are required for PDF processing.")
+        else:
+            # No arguments provided, show help
+            click.echo(ctx.get_help())
 
 
 @cli.command()

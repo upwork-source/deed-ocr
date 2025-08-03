@@ -118,12 +118,16 @@ GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\your\service-account.json
 TRS_CODE_COMPLETE=/path/to/trs_data/TRS_CODE_COMPLETE.json
 TRS_CODE_WITHOUT=/path/to/trs_data/TRS_CODE_WITHOUT.json
 COUNTIES_JSON_PATH=counties_list.json  # Already included in repo
+
+# Stage-3 Mineral Interest Tracking (Optional) - For Weld County searches
+WELD_JSESSIONID=your_weld_county_session_id_here
 ```
 
 #### Getting API Keys
 
 - **Gemini AI**: Get your key from [Google AI Studio](https://aistudio.google.com/app/apikey)
 - **Google Vision** (optional): Set up [Google Cloud Vision API](https://cloud.google.com/vision/docs/setup) with service account authentication
+- **Weld County Session ID** (for Stage-3): Obtain from Weld County website after logging in - required for mineral interest tracking
 
 #### TRS Validation Files (Optional)
 
@@ -415,6 +419,99 @@ python -m deed_ocr -i ./deed_batch -o ./batch_results --stage-2 --verbose
 # - TRS validation for all documents (if enabled)
 ```
 
+## 🔍 Stage-3 Mineral Interest Tracking
+
+Stage-3 processing tracks mineral interest ownership changes through time by following the chain of title for specific properties. This is useful for determining current mineral rights ownership.
+
+### What Stage-3 Does
+
+Stage-3 automatically:
+1. ✅ **Searches Weld County records** for each initial grantor
+2. ✅ **Downloads and analyzes PDFs** chronologically using AI
+3. ✅ **Tracks ownership changes** through conveyances over time
+4. ✅ **Follows multiple generations** of ownership transfers
+5. ✅ **Creates chain of title** documentation for each property
+6. ✅ **Exports final ownership** in CSV format with mineral percentages
+
+### Prerequisites for Stage-3
+
+- **Weld County Session ID**: Set `WELD_JSESSIONID` environment variable (obtain from Weld County website)
+- **Google AI API Key**: Required for PDF analysis
+- **Input data**: CSV or JSON file with property information (reception number, Township, Range, Section)
+
+### Usage
+
+**Linux/macOS:**
+```bash
+# Single property tracking (JSON format - legacy)
+python stage_3_mineral_tracking.py property_data.json --output-dir ./stage3_results
+
+# Multiple properties tracking (CSV format - recommended)
+python stage_3_mineral_tracking.py properties.csv --output-dir ./stage3_results
+
+# Export final ownership to CSV
+python stage_3_mineral_tracking.py properties.csv --output-dir ./stage3_results --export-csv final_ownership.csv
+```
+
+**Windows:**
+```cmd
+# Single property tracking (JSON format - legacy)
+python stage_3_mineral_tracking.py property_data.json --output-dir .\stage3_results
+
+# Multiple properties tracking (CSV format - recommended)
+python stage_3_mineral_tracking.py properties.csv --output-dir .\stage3_results
+
+# Export final ownership to CSV
+python stage_3_mineral_tracking.py properties.csv --output-dir .\stage3_results --export-csv final_ownership.csv
+```
+
+### Input Format
+
+**CSV Format (Recommended):**
+```csv
+reception_number,Township,Range,Section,aliquot,County,Document_Date,Gross_Acreage
+1234567,8N,56W,14,NE1/4,Weld,2020-01-15,160
+```
+
+**JSON Format (Legacy):**
+```json
+{
+  "reception_number": "1234567",
+  "Township": "8N",
+  "Range": "56W", 
+  "Section": "14",
+  "aliquot": "NE1/4",
+  "County": "Weld",
+  "Document_Date": "2020-01-15",
+  "Gross_Acreage": 160
+}
+```
+
+### Stage-3 Output Structure
+```
+stage3_results/
+├── PROPERTY_1_1234567/                 ← Individual property results
+│   ├── GRANTOR_1_JOHN_DOE/            ← Each initial grantor tracked separately
+│   │   ├── generation_1/               ← Generation-based tracking
+│   │   │   └── JOHN_DOE/
+│   │   │       ├── pdfs/              ← Downloaded PDFs
+│   │   │       └── llm_analysis/      ← AI analysis results
+│   │   ├── chain_of_title.csv         ← Complete ownership chain
+│   │   └── final_mineral_tracking_results.json
+│   └── combined_final_results.json
+├── final_ownership.csv                 ← Final ownership export (if --export-csv used)
+└── ALL_PROPERTIES_combined_results.json
+```
+
+### When to Use Stage-3
+
+Use Stage-3 processing when you need to:
+- **Track mineral rights ownership** through time
+- **Determine current owners** of specific mineral interests
+- **Create chain of title** documentation for legal purposes
+- **Analyze ownership percentages** and mineral acreage
+- **Process multiple properties** systematically
+
 ## 🤖 Available Gemini Models
 
 Choose the right model for your needs:
@@ -466,8 +563,8 @@ Download the pre-processed TRS code dictionaries from our Google Drive:
 **Download Link:** https://drive.google.com/drive/u/0/folders/1mjf5FVElsPfVpnCAWSAHHQ-ucRX-ini1
 
 1. Download both dictionary files:
-   - `TRS_CODE_COMPLETE.json` - For validation with sections
-   - `TRS_CODE_WITHOUT.json` - For validation without sections
+   - `PLSS_dict_TRS_CODE.json` - For validation with sections
+   - `PLSS_dict_without_sec.json` - For validation without sections
 2. Place them in your desired location (e.g., `/path/to/trs_data/`)
 
 #### 2. Configure Environment Variables
@@ -475,9 +572,10 @@ Download the pre-processed TRS code dictionaries from our Google Drive:
 Add TRS validation paths to your `.env` file:
 ```bash
 # Add to .env file
-TRS_CODE_COMPLETE=/path/to/trs_data/TRS_CODE_COMPLETE.json
+TRS_CODE_COMPLETE=/path/to/trs_data/PLSS_dict_TRS_CODE.json
 TRS_CODE_WITHOUT=/path/to/trs_data/TRS_CODE_WITHOUT.json
 COUNTIES_JSON_PATH=counties_list.json  # Already included in repo root
+WELD_JSESSIONID=
 ```
 
 **Windows example:**
@@ -780,6 +878,37 @@ Solutions:
 - The counties_list.json file should be in the repository root directory
 - Download from repository if missing
 - Set COUNTIES_JSON_PATH=counties_list.json in .env file
+```
+
+### Stage-3 Mineral Interest Tracking Issues
+
+**❌ Weld County Session ID Missing**
+```
+Error: Weld County session ID is required
+Solutions:
+- Set WELD_JSESSIONID environment variable in .env file
+- Log into Weld County website and copy session ID from browser cookies
+- Ensure session ID is still valid (they expire)
+```
+
+**❌ No Records Found for Grantor**
+```
+Warning: No records found for grantor name
+Solutions:
+- Verify grantor name spelling in initial data
+- Check reception_number is correct in input file
+- Try alternative name formats (with/without middle initials)
+- Ensure start date is after the grantor's ownership began
+```
+
+**❌ Input File Format Issues**
+```
+Error: reception_number is required in initial data
+Solutions:
+- For CSV: Ensure 'reception_number' column exists and has values
+- For JSON: Verify reception_number field is present in each object
+- Check file format is valid CSV or JSON
+- Ensure required fields are present: Township, Range, Section
 ```
 
 ### Debug Mode
