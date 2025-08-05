@@ -12,6 +12,9 @@ from typing import Dict, List, Optional, Any
 from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 
 class WeldCountySearchError(Exception):
@@ -143,12 +146,126 @@ class WeldCountySearcher:
         
         return data_list
     
-    def _parse_search_results(self, html_content: str) -> List[Dict[str, Any]]:
+    def _extract_detailed_grantees(self, download_link: str) -> List[str]:
+        """
+        Extract detailed grantee information from the document detail page.
+        This includes both visible and hidden grantees.
+        
+        Args:
+            download_link: The download link to the document detail page
+            
+        Returns:
+            List of unique grantee names
+        """
+        
+        try:
+            # Fetch the document detail page using the same session and headers pattern as download_pdf
+            doc_headers = {
+                "User-Agent": self.headers["User-Agent"],
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Referer": self.headers["Referer"],
+                "X-Requested-With": "XMLHttpRequest",
+                "ajaxRequest": "true"
+            }
+            
+            response = self.session.get(download_link, headers=doc_headers, timeout=30)
+            response.raise_for_status()
+            
+            # Parse the HTML
+            soup = BeautifulSoup(response.text, 'html.parser')
+            grantees = []
+            
+            # Find the grantee section
+            # Look for the GRANTEE: label and extract all list items after it
+            print("Looking for GRANTEE section...")
+            for strong_tag in soup.find_all('strong'):
+                if 'GRANTEE:' in strong_tag.get_text().upper():
+                    
+                    # The structure is: <div><strong>GRANTEE:</strong></div><div><ul>...</ul></div>
+                    # So we need to find the parent div of the strong tag, then look for the next sibling div
+                    parent_div = strong_tag.parent
+                    while parent_div and parent_div.name != 'div':
+                        parent_div = parent_div.parent
+                    
+                    #print(f"Parent div: {parent_div}")
+                    
+                    if parent_div:
+                        # Look for the next sibling div that contains the ul
+                        next_sibling = parent_div.find_next_sibling('div')
+                        #print(f"Next sibling div: {next_sibling}")
+                        
+                        if next_sibling:
+                            ul_tag = next_sibling.find('ul', class_='ui-unbulleted-list')
+                        else:
+                            # Fallback: look within the same parent container
+                            ul_tag = parent_div.find('ul', class_='ui-unbulleted-list')
+                        
+                        #print(f"Found ul tag: {ul_tag}")
+                        
+                        if ul_tag:
+                            print("Extracting li items...")
+                            # Extract all li items (both visible and hidden)
+                            all_lis = ul_tag.find_all('li')
+                            #print(f"Found {len(all_lis)} li items")
+                            
+                            for i, li in enumerate(all_lis):
+                                #print(f"Li {i}: {li}")
+                                
+                                # Skip the "Show More..." link
+                                if li.find('a') and 'showSiblings' in li.get_text():
+                                    print(f"Skipping 'Show More' link: {li}")
+                                    continue
+                                
+                                text = li.get_text(strip=True)
+                                #print(f"Extracted text: '{text}'")
+                                if text and text not in grantees:
+                                    grantees.append(text)
+                                    print(f"Added to grantees: {text}")
+                            break
+                    
+                    # Alternative approach: look in the broader container
+                    if not grantees:
+                        #print("No grantees found, trying broader search...")
+                        # Find the parent td or larger container
+                        broader_parent = strong_tag.parent
+                        while broader_parent and broader_parent.name not in ['td', 'table']:
+                            broader_parent = broader_parent.parent
+                        
+                        #print(f"Broader parent: {broader_parent}")
+                        
+                        if broader_parent:
+                            ul_tag = broader_parent.find('ul', class_='ui-unbulleted-list')
+                            #print(f"UL in broader parent: {ul_tag}")
+                            
+                            if ul_tag:
+                                # Extract all li items (both visible and hidden)
+                                for li in ul_tag.find_all('li'):
+                                    # Skip the "Show More..." link
+                                    if li.find('a') and 'showSiblings' in li.get_text():
+                                        continue
+                                    
+                                    text = li.get_text(strip=True)
+                                    if text and text not in grantees:
+                                        grantees.append(text)
+                    break
+            #remove "Show More..." in grantees
+            grantees = [grantee for grantee in grantees if "Show More..." not in grantee]
+            return grantees
+            
+        except Exception as e:
+            # If we can't fetch detailed grantees, return empty list
+            # The original grantees from search results will still be used
+            print(f"Warning: Could not fetch detailed grantees from {download_link}: {e}")
+            return []
+    
+    def _parse_search_results(self, html_content: str, 
+                              fetch_detailed_grantees: bool = True) -> List[Dict[str, Any]]:
         """
         Parse the HTML content and extract structured data.
         
         Args:
             html_content: HTML content from search results
+            fetch_detailed_grantees: If True, fetch additional grantees from document detail pages
             
         Returns:
             List of dictionaries containing search result data
@@ -182,7 +299,7 @@ class WeldCountySearcher:
             
             # Extract additional data columns
             record['grantors'] = self._extract_column_data(item, 'Grantor')
-            record['grantees'] = self._extract_column_data(item, 'Grantee')
+            initial_grantees = self._extract_column_data(item, 'Grantee')
             
             # Extract and combine legal description
             legal_parts = self._extract_column_data(item, 'Legal')
@@ -199,11 +316,32 @@ class WeldCountySearcher:
             else:
                 record['download_link'] = None
             
+            # Get detailed grantees from document detail page if requested and download link exists
+            if fetch_detailed_grantees and record['download_link']:
+                try:
+                    detailed_grantees = self._extract_detailed_grantees(record['download_link'])
+                    
+                    # Combine initial grantees with detailed grantees and ensure uniqueness
+                    all_grantees = initial_grantees.copy()
+                    for grantee in detailed_grantees:
+                        if grantee not in all_grantees:
+                            all_grantees.append(grantee)
+                    
+                    record['grantees'] = all_grantees
+                except Exception as e:
+                    # If detailed extraction fails, use initial grantees
+                    print(f"Warning: Failed to extract detailed grantees for {record.get('instrument_number', 'unknown')}: {e}")
+                    record['grantees'] = initial_grantees
+            else:
+                record['grantees'] = initial_grantees
+            
             records_list.append(record)
+    
         
         return records_list
     
-    def search(self, search_params: Dict[str, Any], page: int = 1) -> List[Dict[str, Any]]:
+    def search(self, search_params: Dict[str, Any], page: int = 1, 
+               fetch_detailed_grantees: bool = False) -> List[Dict[str, Any]]:
         """
         Perform a search and return structured JSON data.
         
@@ -217,6 +355,8 @@ class WeldCountySearcher:
                 - field_GranteeID: Grantee name
                 - And other fields as defined in the payload structure
             page: Page number for results (default: 1)
+            fetch_detailed_grantees: If True, fetch additional grantees from document detail pages.
+                This includes hidden grantees but makes additional HTTP requests and slows down the search.
             
         Returns:
             List of dictionaries containing search result data
@@ -263,7 +403,7 @@ class WeldCountySearcher:
             
             # Parse and return results
             
-            return self._parse_search_results(results_response.text)
+            return self._parse_search_results(results_response.text, fetch_detailed_grantees)
             
         except requests.RequestException as e:
             raise WeldCountySearchError(f"Request failed: {str(e)}")
@@ -407,7 +547,8 @@ class WeldCountySearcher:
 
 def search_weld_records(search_params: Dict[str, Any], 
                        jsessionid: Optional[str] = None,
-                       page: int = 1) -> List[Dict[str, Any]]:
+                       page: int = 1,
+                       fetch_detailed_grantees: bool = True) -> List[Dict[str, Any]]:
     """
     Convenience function to search Weld County records.
     
@@ -415,6 +556,7 @@ def search_weld_records(search_params: Dict[str, Any],
         search_params: Dictionary of search parameters
         jsessionid: Optional session ID (will use environment variable if not provided)
         page: Page number for results (default: 1)
+        fetch_detailed_grantees: If True, fetch additional grantees from document detail pages
         
     Returns:
         List of dictionaries containing search result data
@@ -425,15 +567,15 @@ def search_weld_records(search_params: Dict[str, Any],
             "field_DocumentNumberID": "4977647"
         })
         
-        # Search by grantor and date range
+        # Search by grantor and date range with detailed grantees
         results = search_weld_records({
             "field_GrantorID-holderInput": "WICKSTROM DONALD L",
             "field_GrantorID-holderValue": "WICKSTROM DONALD L",
             "field_RecordingDateID_DOT_StartDate": "12/12/2002"
-        })
+        }, fetch_detailed_grantees=True)
     """
     searcher = WeldCountySearcher(jsessionid)
-    return searcher.search(search_params, page)
+    return searcher.search(search_params, page, fetch_detailed_grantees)
 
 
 def download_weld_pdf(download_link: str, output_dir: str = ".", 
@@ -468,12 +610,13 @@ if __name__ == "__main__":
     try:
         # Example search by grantor
         search_params = {
-            "field_GrantorID-holderInput": "WICKSTROM DONALD L",
-            "field_GrantorID-holderValue": "WICKSTROM DONALD L",
-            "field_RecordingDateID_DOT_StartDate": "12/12/2002"
+            "field_GrantorID-holderInput": "HEISER WILLIAM",
+            "field_GrantorID-holderValue": "HEISER WILLIAM",
+            "field_RecordingDateID_DOT_StartDate": "10/20/2022"
         }
         
-        results = search_weld_records(search_params)
+        # Search with detailed grantees to get complete grantee information
+        results = search_weld_records(search_params, fetch_detailed_grantees=True)
         print("Search Results:")
         print(json.dumps(results, indent=2))
         

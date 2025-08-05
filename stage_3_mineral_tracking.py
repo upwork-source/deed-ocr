@@ -266,20 +266,21 @@ class MineralInterestTracker:
         # Chain of title tracking
         self.chain_of_title: List[ChainOfTitleEntry] = []
         
-    def analyze_mineral_conveyance(self, pdf_path: str, target_property: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_mineral_conveyance(self, pdf_path: str, target_property: Dict[str, Any], search_result: Dict[str, Any] = None) -> Dict[str, Any]:
         """
         Analyze a PDF to determine if it conveys mineral interest for the target property.
         
         Args:
             pdf_path: Path to the PDF file
             target_property: Dictionary with Township, Range, Section, aliquot info
+            search_result: Optional search result data from Weld County (includes expected grantees)
             
         Returns:
             Dictionary with conveyance analysis results
         """
         try:
             # Use the new Gemini method for mineral conveyance analysis
-            analysis = self.ocr_engine.analyze_mineral_conveyance(pdf_path, target_property)
+            analysis = self.ocr_engine.analyze_mineral_conveyance(pdf_path, target_property, search_result)
             return analysis
             
         except Exception as e:
@@ -315,7 +316,7 @@ class MineralInterestTracker:
             if start_date:
                 search_params["field_RecordingDateID_DOT_StartDate"] = start_date
             
-            results = self.searcher.search(search_params)
+            results = self.searcher.search(search_params, fetch_detailed_grantees=True)
             
             # Sort results chronologically by recording_date
             def parse_date(date_str):
@@ -408,7 +409,7 @@ class MineralInterestTracker:
                 else:
                     # Analyze the PDF with current MI percentage
                     logger.info(f"🤖 Analyzing with AI: {instrument_number}, Current Owner_MI: {current_mi:.2f}%")
-                    analysis = self.analyze_mineral_conveyance(downloaded_path, current_target_property)
+                    analysis = self.analyze_mineral_conveyance(downloaded_path, current_target_property, result)
                     
                     # Save LLM analysis output
                     with open(analysis_path, 'w') as f:
@@ -622,7 +623,7 @@ class MineralInterestTracker:
                 "field_DocumentNumberID": reception_number
             }
             
-            results = self.searcher.search(search_params)
+            results = self.searcher.search(search_params, fetch_detailed_grantees=True)
             
             if not results:
                 logger.warning(f"No results found for reception number: {reception_number}")
@@ -716,6 +717,8 @@ class MineralInterestTracker:
             generation = 0
             grantors_to_process = [initial_grantor]
             processed_grantors = set()
+            processed_documents = set()  # Track all processed instrument numbers
+            latest_recording_date = initial_data.get("Document_Date")  # Start with original date
             
             logger.info(f"Starting tracking for {initial_grantor} (100% MI)")
             
@@ -723,11 +726,15 @@ class MineralInterestTracker:
                 generation += 1
                 logger.info(f"\n{'-'*60}")
                 logger.info(f"GRANTOR {grantor_idx} - GENERATION {generation}")
-                logger.info(f"Processing {len(grantors_to_process)} grantors: {grantors_to_process}")
+                if generation == 1:
+                    logger.info(f"Processing {len(grantors_to_process)} INITIAL grantors: {grantors_to_process}")
+                else:
+                    logger.info(f"Processing {len(grantors_to_process)} grantors (former GRANTEES from Gen {generation-1}): {grantors_to_process}")
                 logger.info(f"{'-'*60}")
                 
                 next_generation_grantors = []
                 generation_conveyances = []
+                generation_grantees = {}  # Track grantees found in this generation: {name: max_percentage}
                 
                 for grantor_name in grantors_to_process:
                     # Skip if already processed
@@ -746,7 +753,7 @@ class MineralInterestTracker:
                     
                     # Clean the name for search
                     search_name = clean_name_for_search(grantor_name)
-                    start_date = initial_data.get("Document_Date")
+                    start_date = latest_recording_date  # Use progressive date
                     
                     # Convert date format if needed (YYYY-MM-DD to MM/DD/YYYY)
                     if start_date and "-" in start_date:
@@ -756,6 +763,8 @@ class MineralInterestTracker:
                         except:
                             pass
                     
+                    logger.info(f"🔍 Searching from date: {start_date} (Generation {generation})")
+                    
                     # Search for records
                     search_results = self.search_grantor_records(search_name, start_date)
                     
@@ -763,15 +772,25 @@ class MineralInterestTracker:
                         logger.info(f"No records found for {grantor_name}")
                         continue
                     
-                    # Filter documents by allowed types from list_docs.py
+                    # Filter documents by allowed types AND remove already processed documents
                     allowed_doc_types = [doc_type.upper() for doc_type in list_doc]
                     
                     filtered_search_results = []
                     filtered_count = 0
+                    duplicate_count = 0
                     filtered_doc_types = set()
                     
                     for result in search_results:
+                        instrument_number = result.get("instrument_number", "")
                         doc_type = result.get("document_type", "").upper().strip()
+                        
+                        # Skip if already processed in previous generations
+                        if instrument_number in processed_documents:
+                            duplicate_count += 1
+                            logger.debug(f"⏭️  Skipping already processed document: {instrument_number}")
+                            continue
+                        
+                        # Filter by document type
                         if doc_type in allowed_doc_types:
                             filtered_search_results.append(result)
                         else:
@@ -779,10 +798,13 @@ class MineralInterestTracker:
                             if doc_type:
                                 filtered_doc_types.add(doc_type)
                     
-                    logger.info(f"Document filtering for {grantor_name}: {len(search_results)} total → {len(filtered_search_results)} allowed ({filtered_count} filtered out)")
+                    logger.info(f"Document filtering for {grantor_name}: {len(search_results)} total → {len(filtered_search_results)} allowed ({filtered_count} doc types + {duplicate_count} duplicates filtered out)")
                     
                     if filtered_doc_types:
                         logger.info(f"Filtered out document types: {', '.join(sorted(filtered_doc_types))}")
+                    
+                    if duplicate_count > 0:
+                        logger.info(f"Skipped {duplicate_count} already processed documents from previous generations")
                     
                     if not filtered_search_results:
                         logger.info(f"No relevant document types found for {grantor_name} after filtering.")
@@ -793,6 +815,12 @@ class MineralInterestTracker:
                     
                     # Update target property with current MI percentage
                     grantor_target_property["Owners_MI"] = current_mi
+                    
+                    # Track all documents from this search to prevent future duplicates
+                    for result in filtered_search_results:
+                        instrument_number = result.get("instrument_number", "")
+                        if instrument_number:
+                            processed_documents.add(instrument_number)
                     
                     # Download and analyze PDFs
                     conveyances, updated_target_property = self.download_and_analyze_pdfs(
@@ -818,9 +846,27 @@ class MineralInterestTracker:
                         logger.info(f"✅ Batch processing complete for {grantor_name}. Final MI: {current_mi:.2f}%")
                         
                         # Process each conveyance for chain of title (already chronologically ordered)
+                        generation_latest_date = latest_recording_date  # Track latest date in this generation
+                        
                         for conveyance in conveyances:
                             # Add to chain of title with recording date for sorting
                             self.add_conveyance_entry(conveyance, current_mi, generation, grantor_target_property)
+                            
+                            # Track processed documents to avoid duplicates in future generations
+                            instrument_number = conveyance.get("instrument_number", "")
+                            if instrument_number:
+                                processed_documents.add(instrument_number)
+                            
+                            # Update latest recording date for next generation
+                            recording_date = conveyance.get("recording_date", "")
+                            if recording_date:
+                                try:
+                                    current_date = datetime.strptime(recording_date, "%m/%d/%Y")
+                                    latest_date = datetime.strptime(generation_latest_date, "%m/%d/%Y") if generation_latest_date else datetime.min
+                                    if current_date > latest_date:
+                                        generation_latest_date = recording_date
+                                except:
+                                    pass  # Keep existing date if parsing fails
                             
                             # Track grantees for next generation if interest was conveyed
                             if conveyance.get("property_match") and conveyance.get("conveys_interest"):
@@ -835,12 +881,22 @@ class MineralInterestTracker:
                                         if interest_received:
                                             grantee_percent = parse_fraction(interest_received)
                                             
-                                            # Add to tracking and next generation if they have interest
+                                            # Add to tracking if they have interest
                                             if grantee_percent > 0:
                                                 grantor_percentages[grantee_name] = grantee_percent
-                                                if grantee_name not in processed_grantors:
-                                                    next_generation_grantors.append(grantee_name)
-                                                    logger.info(f"Added grantee for next generation: {grantee_name} ({grantee_percent:.2f}%)")
+                                                
+                                                # Collect grantees for this generation (will be processed later)
+                                                clean_grantee_name = clean_name_for_search(grantee_name)
+                                                if clean_grantee_name not in processed_grantors:
+                                                    # Keep track of the highest percentage if grantee appears multiple times
+                                                    if clean_grantee_name not in generation_grantees or grantee_percent > generation_grantees[clean_grantee_name]:
+                                                        generation_grantees[clean_grantee_name] = grantee_percent
+                                                    logger.debug(f"Collecting grantee for next generation: {clean_grantee_name} ({grantee_percent:.2f}%)")
+                        
+                        # Update latest recording date for next generation search
+                        if generation_latest_date != latest_recording_date:
+                            logger.info(f"📅 Updated latest recording date: {latest_recording_date} → {generation_latest_date}")
+                            latest_recording_date = generation_latest_date
                     
                     # Save search results for this grantor
                     results_file = owner_dir / f"{grantor_name.replace(' ', '_')}_search_results.json"
@@ -860,14 +916,39 @@ class MineralInterestTracker:
                     with open(results_file, 'w') as f:
                         json.dump(search_results_data, f, indent=2)
                 
+                # Process collected grantees to become next generation grantors
+                logger.info(f"\n🔄 Processing grantees → next generation grantors:")
+                for grantee_name, grantee_percent in generation_grantees.items():
+                    if grantee_percent > 0:
+                        # Double-check that we haven't already processed this person as a grantor
+                        if grantee_name not in processed_grantors:
+                            next_generation_grantors.append(grantee_name)
+                            logger.info(f"  ✅ {grantee_name} → Next Generation Grantor ({grantee_percent:.2f}% MI)")
+                        else:
+                            logger.info(f"  ⏭️ {grantee_name} already processed as grantor - skipping ({grantee_percent:.2f}% MI)")
+                
+                # Remove duplicates from next generation grantors (just in case)
+                next_generation_grantors = list(dict.fromkeys(next_generation_grantors))
+                
+                if generation_grantees:
+                    logger.info(f"📊 Generation {generation} Summary:")
+                    logger.info(f"  👥 Grantees found: {len(generation_grantees)}")
+                    logger.info(f"  ➡️  Next generation grantors: {len(next_generation_grantors)}")
+                else:
+                    logger.info(f"❌ No grantees found in Generation {generation} - tracking will end")
+                
                 # Log generation results for this grantor
                 generation_log = {
                     "grantor_name": initial_grantor,
                     "generation": generation,
                     "grantors_processed": grantors_to_process.copy(),
                     "conveyances_found": len(generation_conveyances),
+                    "grantees_found": list(generation_grantees.keys()),
+                    "grantees_with_percentages": dict(generation_grantees),
                     "next_generation_grantors": next_generation_grantors.copy(),
-                    "current_percentages": grantor_percentages.copy()
+                    "current_percentages": grantor_percentages.copy(),
+                    "latest_recording_date": latest_recording_date,
+                    "total_processed_documents": len(processed_documents)
                 }
                 grantor_processing_log.append(generation_log)
                 
@@ -876,13 +957,20 @@ class MineralInterestTracker:
                 with open(state_file, 'w') as f:
                     json.dump(generation_log, f, indent=2)
                 
-                # Prepare for next generation
+                # Prepare for next generation - GRANTEES become new GRANTORS
                 grantors_to_process = next_generation_grantors
                 
-                logger.info(f"Generation {generation} completed for {initial_grantor}. Found {len(next_generation_grantors)} new grantors for next generation.")
+                logger.info(f"Generation {generation} completed for {initial_grantor}:")
+                logger.info(f"  📊 Conveyances found: {len(generation_conveyances)}")
+                logger.info(f"  📅 Latest recording date: {latest_recording_date}")
+                logger.info(f"  🗂️  Total processed documents: {len(processed_documents)}")
+                logger.info(f"  👥 Grantees collected: {len(generation_grantees)}")
+                logger.info(f"  ➡️  New grantors for next generation: {len(next_generation_grantors)}")
                 
-                if not next_generation_grantors:
-                    logger.info(f"No more grantors to process for {initial_grantor}. Tracking complete.")
+                if next_generation_grantors:
+                    logger.info(f"🔄 Generation {generation + 1} will search for these NEW GRANTORS: {next_generation_grantors}")
+                else:
+                    logger.info(f"🏁 No more grantors to process for {initial_grantor}. Tracking complete.")
                     break
             
             # Export chain of title for this specific grantor
@@ -1194,13 +1282,14 @@ def parse_percentage(percentage_str: str) -> float:
         return 0.0
 
 
-def get_final_ownership_from_results(combined_results: Dict[str, Any], reception_number: str) -> Dict[str, float]:
+def get_final_ownership_from_results(combined_results: Dict[str, Any], reception_number: str, property_index: str = None) -> Dict[str, float]:
     """
     Get final ownership percentages from results to determine who actually retains ownership.
     
     Args:
         combined_results: Combined results data
         reception_number: Reception number to look up
+        property_index: Property index for multiple properties with same reception number
         
     Returns:
         Dictionary mapping owner names to their final MI percentages
@@ -1212,12 +1301,21 @@ def get_final_ownership_from_results(combined_results: Dict[str, Any], reception
         if "individual_property_results" in combined_results:
             # Multiple properties format
             property_results = combined_results.get("individual_property_results", {})
+            grantor_results = None
+            
             for prop_data in property_results.values():
                 initial_data = prop_data.get("initial_data", {})
-                if initial_data.get("reception_number") == reception_number:
+                property_idx = prop_data.get("property_index")
+                
+                # Match by property index if provided, otherwise just by reception number
+                if property_index and str(property_idx) == property_index and initial_data.get("reception_number") == reception_number:
                     grantor_results = prop_data.get("individual_grantor_results", {})
                     break
-            else:
+                elif not property_index and initial_data.get("reception_number") == reception_number:
+                    grantor_results = prop_data.get("individual_grantor_results", {})
+                    break
+            
+            if not grantor_results:
                 return final_ownership
         else:
             # Single property format
@@ -1301,12 +1399,13 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
             logger.warning(f"Could not extract property info from path: {chain_file}")
             continue
         
-        # Extract reception number
+        # Extract property index and reception number
         parts = property_part.split("_")
         if len(parts) < 3:
-            logger.warning(f"Could not extract reception number from: {property_part}")
+            logger.warning(f"Could not extract property info from: {property_part}")
             continue
         
+        property_index = parts[1]  # Extract property index (1, 2, etc.)
         reception_number = parts[2]
         
         # Get property info from combined results
@@ -1324,20 +1423,32 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
         if combined_results:
             # Check if this is a single property result or multiple properties result
             if "individual_property_results" in combined_results:
-                # Multiple properties format
+                # Multiple properties format - match by property index and reception number
                 property_results = combined_results.get("individual_property_results", {})
-                for prop_data in property_results.values():
+                target_property_id = f"Property_{property_index}"
+                
+                # Find matching property by property index
+                matched_property = None
+                for prop_id, prop_data in property_results.items():
                     initial_data = prop_data.get("initial_data", {})
-                    if initial_data.get("reception_number") == reception_number:
-                        property_info.update({
-                            "Township": initial_data.get("Township", ""),
-                            "Range": initial_data.get("Range", ""),
-                            "Section": initial_data.get("Section", ""),
-                            "aliquot": initial_data.get("aliquot", ""),
-                            "ownership_date": initial_data.get("Document_Date", ""),
-                            "gross_acreage": initial_data.get("Gross_Acreage", 0)
-                        })
+                    property_idx = prop_data.get("property_index")
+                    
+                    # Match by property index first, then verify reception number
+                    if str(property_idx) == property_index and initial_data.get("reception_number") == reception_number:
+                        matched_property = initial_data
                         break
+                
+                if matched_property:
+                    property_info.update({
+                        "Township": matched_property.get("Township", ""),
+                        "Range": matched_property.get("Range", ""),
+                        "Section": matched_property.get("Section", ""),
+                        "aliquot": matched_property.get("aliquot", ""),
+                        "ownership_date": matched_property.get("Document_Date", ""),
+                        "gross_acreage": matched_property.get("Gross_Acreage", 0)
+                    })
+                else:
+                    logger.warning(f"Could not find matching property for index {property_index}, reception {reception_number}")
             else:
                 # Single property format
                 initial_data = combined_results.get("initial_data", {})
@@ -1352,7 +1463,7 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
                     })
         
         # Get final ownership from results to determine who actually retains ownership
-        final_ownership_percentages = get_final_ownership_from_results(combined_results, reception_number)
+        final_ownership_percentages = get_final_ownership_from_results(combined_results, reception_number, property_index)
         
         # Read the chain of title CSV
         try:
@@ -1377,7 +1488,7 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
                             estimated_nma = property_info["gross_acreage"] * (final_mi_percentage / 100.0)
                             
                             record = {
-                                "OGL Reception Number": property_info["reception_number"],
+                                "OGL Reception Number": row.get('Rec. No.', property_info["reception_number"]),
                                 "Owner": grantee,
                                 "Township": property_info["Township"],
                                 "Range": property_info["Range"],
@@ -1399,7 +1510,7 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
                             estimated_nma = property_info["gross_acreage"] * (final_mi_percentage / 100.0)
                             
                             record = {
-                                "OGL Reception Number": property_info["reception_number"],
+                                "OGL Reception Number": row.get('Rec. No.', property_info["reception_number"]),
                                 "Owner": grantor,
                                 "Township": property_info["Township"],
                                 "Range": property_info["Range"],
@@ -1516,7 +1627,7 @@ def main():
             print(f"Initial grantor(s) from reception {properties_data[0].get('reception_number')}: {', '.join(initial_grantors)}")
             print(f"Input file: {args.input_file}")
             
-            print(f"Total grantors processed: {results['total_grantors_processed']}")
+            print(f"Total grantors processed: {results['total_generations']}")
             
             # Print summary for each grantor
             print(f"\nINDIVIDUAL GRANTOR RESULTS:")

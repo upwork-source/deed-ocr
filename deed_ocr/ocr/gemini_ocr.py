@@ -1015,7 +1015,7 @@ Important:
             logger.error(f"Unexpected error in extract_trs_details: {str(e)}")
             raise GeminiOCRError(f"Failed to extract TRS details: {str(e)}", error_info["error_type"], e)
 
-    def analyze_mineral_conveyance(self, pdf_path: str, target_property: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_mineral_conveyance(self, pdf_path: str, target_property: Dict[str, Any], search_result: Dict[str, Any] = None) -> Dict[str, Any]:
         """
         Analyze a PDF to determine if it conveys mineral interest for a specific property.
         
@@ -1038,6 +1038,13 @@ Important:
             target_owners_mi = target_property.get('Owners_MI', 'N/A')
             target_county = target_property.get('County', 'N/A')
             
+            expected_grantees_text = ""
+            if search_result and 'grantees' in search_result:
+                expected_grantees = search_result['grantees']
+                expected_grantees_text = str(expected_grantees)
+            else:
+                expected_grantees_text = "No expected grantees found in search results"
+            
             contents = [
                 types.Content(
                     role="user",
@@ -1057,13 +1064,18 @@ TARGET PROPERTY TO MATCH:
 INITIAL GRANTOR OWNER MI PERCENTAGE :
 {target_owners_mi}
 
+
+EXPECTED GRANTEES:
+{expected_grantees_text}
+
 ANALYSIS INSTRUCTIONS:
 1. First, identify ALL properties described in this document
 2. Check if ANY of the properties match or overlap with the target property
 3. Determine if this document conveys, transfers, or assigns Interest
 4. Extract grantor and grantee information
-5. Identify what fraction/percentage of mineral  or any property interest that match with target is being conveyed
-6. Note any reservations by the grantor
+5. if found grantee name from document is similar to one of list EXPECTED GRANTEES(like first, middle, last name), use the same name format(upper case,position of first, middle, last name) from expected grantees, for example : if one of expected grantees is "ADAM C HONE" and found in document as "Hone Adam C" then use "ADAM C HONE" as grantee name
+6. Identify what fraction/percentage of mineral  or any property interest that match with target is being conveyed
+7. Note any reservations by the grantor
 
 Output Format:
 {{
@@ -1083,13 +1095,13 @@ Output Format:
    "effective_date": "<effective date in YYYY-MM-DD format if found>",
    "recording_date": "<recording date in YYYY-MM-DD format if found>",
    "grantor": {{
-      "name": "<grantor name exactly as written>",
+      "name": "<grantor name>",
       "interest_conveyed": "<percentage(if fraction, convert to percentage) being conveyed,number only>",
       "interest_reserved": "<percentage(if fraction, convert to percentage) reserved by grantor, if any, number only>",
    }},
    "grantees": [
       {{
-         "name": "<grantee name exactly as written>",
+         "name": "<grantee name ,if found name are similar to one of expected grantees, use that name format from expected grantees>",
          "interest_received": "<percentage(if fraction, convert to percentage) received,number only>"
       }}
    ],
@@ -1106,6 +1118,7 @@ Output Format:
 
 CRITICAL MATCHING RULES:
 - INITIAL GRANTOR OWNER MI PERCENTAGE is assumption , change it if document specifically mention how much interest grantor own
+- if found grantee name from document is similar to one of expected grantees, use the same name format from expected grantees, for example if one of expected grantees is "Adam C Hone" and found in document as "Hone Adam C" then use "Adam C Hone" as grantee name
 - property_match = true ONLY if Township, Range, Section all match and aliquot overlaps or if there a statement in document that convey interest "all of the property" something like "ALL MINERAL INTERESTS IN X COUNTY CONVEYED:" even if it is not mentioned in the document
 - If grantor "reserves" or "excepts" mineral/interest rights, then conveys_interest = false
 - conveys_interest = true ONLY if document specifically mentions transferring mineral rights, oil and gas rights, mineral interests , surface or any
@@ -1121,7 +1134,7 @@ CRITICAL MATCHING RULES:
             )
             
             response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config,"gemini-2.5-pro")
-            
+            logger.info(f"expected grantees: {expected_grantees_text}")
             # Log token usage
             token_usage = {}
             if hasattr(response, 'usage_metadata') and response.usage_metadata:
