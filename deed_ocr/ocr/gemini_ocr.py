@@ -1061,7 +1061,7 @@ TARGET PROPERTY TO MATCH:
 - Section: {target_section}
 - Aliquot: {target_aliquot}
 
-INITIAL GRANTOR OWNER MI PERCENTAGE :
+ASSUMED GRANTOR OWNER MI PERCENTAGE :
 {target_owners_mi}
 
 
@@ -1071,10 +1071,13 @@ EXPECTED GRANTEES:
 ANALYSIS INSTRUCTIONS:
 1. First, identify ALL properties described in this document
 2. Check if ANY of the properties match or overlap with the target property
-3. Determine if this document conveys, transfers, or assigns Interest
-4. Extract grantor and grantee information
-5. if found grantee name from document is similar to one of list EXPECTED GRANTEES(like first, middle, last name), use the same name format(upper case,position of first, middle, last name) from expected grantees, for example : if one of expected grantees is "ADAM C HONE" and found in document as "Hone Adam C" then use "ADAM C HONE" as grantee name
-6. Identify what fraction/percentage of mineral  or any property interest that match with target is being conveyed
+3. Determine if document conveys ownership, transfers, or assigns Interest
+4. Determine grantor's ownership percentage: 
+   - If document explicitly states grantor's total ownership, use that value
+   - Otherwise, use ASSUMED GRANTOR OWNER MI PERCENTAGE as grantor's current ownership
+   - Calculate remaining ownership as: current_ownership - interest_conveyed (EXCEPT for self-conveyances where ownership stays the same)
+5. Extract grantor and grantee information
+6. Identify very carefully what fraction/percentage of mineral or any property interest that match with target is being conveyed
 7. Note any reservations by the grantor
 
 Output Format:
@@ -1101,13 +1104,13 @@ Output Format:
    }},
    "grantees": [
       {{
-         "name": "<grantee name ,if found name are similar to one of expected grantees, use that name format from expected grantees>",
+         "name": "<grantee name ,if found grantee name from document is similar to one of list EXPECTED GRANTEES(like first, middle, last name), use the same name format(upper case,position of first, middle, last name) from expected grantees, for example : if one of expected grantees is "ADAM C HONE" and found in document as "Hone Adam C" then use "ADAM C HONE" as grantee names>",
          "interest_received": "<percentage(if fraction, convert to percentage) received,number only>"
       }}
    ],
    "conveyance_analysis": {{
       "total_interest_conveyed": "<total percentage(if fraction, convert to percentage) conveyed>",
-      "final_grantor_owner_percentage":"<grantor own mi percentage left from initial after conveyed,number only>",
+      "final_grantor_owner_percentage":"<CALCULATION: ASSUMED_GRANTOR_OWNER_MI_PERCENTAGE minus interest_conveyed. Example: if grantor had 87.5% and conveys 12.5%, result is 75.0. Number only, no negative values>",
       "consideration": "<monetary consideration if mentioned>",
       "special_conditions": "<any special conditions, reservations, or limitations>",
       "conveyance_language": "<key phrases showing conveyance of mineral interest>"
@@ -1116,14 +1119,101 @@ Output Format:
    "analysis_notes": "<detailed explanation of why this does/doesn't match and convey interest>"
 }}
 
+CRITICAL RESERVATION HANDLING:
+- If grantor reserves rights: conveys_interest = true ONLY if ANY interest is conveyed
+- If interest_conveyed > 0, then conveys_interest = true
+- Otherwise, conveys_interest = false
+
 CRITICAL MATCHING RULES:
-- INITIAL GRANTOR OWNER MI PERCENTAGE is assumption , change it if document specifically mention how much interest grantor own
+- property_match = true ONLY if:
+  * Township, Range, Section all exactly match AND
+  * (Aliquot descriptions have ANY overlap/intersection OR
+   * Document describes broader area that encompasses target aliquots OR
+   * Document explicitly states something like "ALL MINERAL INTERESTS IN X COUNTY CONVEYED")
+  * IMPORTANT: If ANY portion of the target property aliquots are included in the document's legal description, consider it a match
+  * Examples of valid matches:
+    - Target: W2NW,W2W2E2NW,NWSW,W2NESW,W2SENESW
+    - Document: W2NW,W2W2E2NW,NWSW,W2NESW,W2SESW (4/5 match = VALID MATCH)
+    - Document: ALL OF SECTION 7 (encompasses target = VALID MATCH)
+    - Document: SW (encompasses NWSW,W2NESW,W2SENESW = VALID MATCH)
+  * Document explicitly states something like "ALL MINERAL INTERESTS IN X COUNTY CONVEYED" 
+- For self-conveyances (grantor conveys to themselves, like changing title form): 
+  * set final_grantor_owner_percentage = ASSUMED GRANTOR OWNER MI PERCENTAGE (ownership doesn't decrease)
+  * set all grantee interest_received = "0"
 - if found grantee name from document is similar to one of expected grantees, use the same name format from expected grantees, for example if one of expected grantees is "Adam C Hone" and found in document as "Hone Adam C" then use "Adam C Hone" as grantee name
-- property_match = true ONLY if Township, Range, Section all match and aliquot overlaps or if there a statement in document that convey interest "all of the property" something like "ALL MINERAL INTERESTS IN X COUNTY CONVEYED:" even if it is not mentioned in the document
-- If grantor "reserves" or "excepts" mineral/interest rights, then conveys_interest = false
-- conveys_interest = true ONLY if document specifically mentions transferring mineral rights, oil and gas rights, mineral interests , surface or any
-- if grantees join as tenant, put it as same object , and join there name in field name ,there interest_received should total all of them
+- if grantees join as tenants in common / joint tenants, put it as same object , and join there name in field name ,there interest_received should total all of them
 - Be very precise about fractions - look for "1/2", "undivided 1/8", "50%", etc.
+
+CRITICAL CALCULATION RULES:
+1. Determine grantor's current ownership:
+   - If document explicitly states grantor's ownership percentage, use that
+   - If document states grantor owns "all" or similar, use 100%
+   - Otherwise, use ASSUMED_GRANTOR_OWNER_MI_PERCENTAGE
+
+2. Identify conveyance type and calculate interest_conveyed:
+   
+   TYPE A - ABSOLUTE FRACTIONS (most common):
+   - "conveys 1/8 interest" = 12.5% of total property
+   - "conveys 1/4 mineral interest" = 25% of total property  
+   - "conveys 50% interest" = 50% of total property
+   - CALCULATION: interest_conveyed = fraction_value (as percentage)
+   
+   TYPE B - RELATIVE FRACTIONS (less common):
+   - "conveys 1/2 of grantor's interest"
+   - "conveys half of grantor's mineral rights"
+   - "conveys all of grantor's interest"
+   - CALCULATION: interest_conveyed = grantor_ownership × fraction_value
+   
+   TYPE C - ABSOLUTE AMOUNT WITH RESERVATION:
+   - "conveys all interest, reserving 1/8"
+   - CALCULATION: interest_conveyed = grantor_ownership - reserved_amount
+
+3. Calculate final_grantor_owner_percentage:
+   final_grantor_owner_percentage = grantor_ownership - interest_conveyed
+
+4. Validation rules:
+   - If final_grantor_owner_percentage < 0, set to 0
+   - If interest_conveyed > grantor_ownership, flag as error but proceed
+   - For self-conveyances: final_grantor_owner_percentage = grantor_ownership (unchanged)
+
+CALCULATION EXAMPLES:
+
+Example 1 - Absolute fraction:
+Grantor has 100%, conveys "1/8 interest" 
+→ interest_conveyed = 12.5% (absolute)
+→ final_grantor_owner_percentage = 100% - 12.5% = 87.5%
+
+Example 2 - Absolute fraction with partial ownership:
+Grantor has 87.5%, conveys "1/8 interest"
+→ interest_conveyed = 12.5% (absolute, not 87.5% × 1/8)
+→ final_grantor_owner_percentage = 87.5% - 12.5% = 75.0%
+
+Example 3 - Relative fraction:
+Grantor has 87.5%, conveys "1/2 of grantor's interest"
+→ interest_conveyed = 87.5% × 0.5 = 43.75%
+→ final_grantor_owner_percentage = 87.5% - 43.75% = 43.75%
+
+Example 4 - Conveyance with reservation:
+Grantor has 100%, conveys "all interest, reserving 1/4"
+→ interest_conveyed = 100% - 25% = 75%
+→ final_grantor_owner_percentage = 100% - 75% = 25%
+
+Example 5 - Error case:
+Grantor has 50%, conveys "3/4 interest" (75%)
+→ interest_conveyed = 75% (exceeds grantor's ownership!)
+→ final_grantor_owner_percentage = 50% - 75% = 0% (set to 0, flag error)
+
+Example 6 - Zero conveyance:
+Grantor has 100%, "reserves all mineral interest" 
+→ interest_conveyed = 0%
+→ final_grantor_owner_percentage = 100% - 0% = 100%
+→ conveys_interest = false
+
+LANGUAGE DETECTION RULES:
+- "1/8 interest", "25% interest", "one-fourth interest" = ABSOLUTE
+- "1/2 of grantor's interest", "half of seller's rights" = RELATIVE  
+- "all interest reserving X", "entire interest except X" = RESERVATION CALCULATION
+- "all of grantor's interest", "grantor's entire interest" = RELATIVE (100% of grantor's amount)
 """),
                     ],
                 ),
@@ -1169,7 +1259,7 @@ CRITICAL MATCHING RULES:
                         "error": "JSON parsing failed",
                         "raw_response": response.text,
                         "property_match": False,
-                        "conveys_mineral_interest": False,
+                        "conveys_interest": False,
                         "token_usage": token_usage
                     }
             
@@ -1203,6 +1293,208 @@ CRITICAL MATCHING RULES:
             error_info = self._handle_api_error(e, "generate_content_with_model")
             logger.error(f"Gemini API error with model {model_name}: {error_info}")
             raise GeminiOCRError(f"Gemini API call failed with model {model_name}: {str(e)}", error_info["error_type"], e)
+
+    def deduce_final_ownership(self, valid_analyses: list, target_property: Dict[str, Any], initial_ownership: float = 100.0) -> Dict[str, Any]:
+        """
+        Deduce final ownership from chronologically sorted valid analysis JSON files.
+        
+        Args:
+            valid_analyses: List of valid analysis dictionaries sorted chronologically
+            target_property: Dictionary with target property information
+            initial_ownership: Initial ownership percentage (default: 100.0%)
+            
+        Returns:
+            Dictionary containing final ownership analysis and calculations
+        """
+        try:
+            # Format the analysis data for the AI prompt
+            analyses_text = ""
+            for i, analysis in enumerate(valid_analyses, 1):
+                recording_date_full = analysis.get('recording_date_full', None) or analysis.get('recording_date', '')
+                analyses_text += f"\n=== TRANSACTION id {analysis.get('instrument_number', i)} ===\n"
+                analyses_text += f"Recording Date: {recording_date_full}\n"
+                analyses_text += f"Document Date: {analysis.get('document_date', 'N/A')}\n"
+                analyses_text += f"Document Type: {analysis.get('document_type', 'N/A')}\n"
+                analyses_text += f"Property Match: {analysis.get('property_match', False)}\n"
+                analyses_text += f"Conveys Interest: {analysis.get('conveys_interest', False)}\n"
+                
+                grantor = analysis.get('grantor', {})
+                analyses_text += f"\nGrantor: {grantor.get('name', 'N/A')}\n"
+                analyses_text += f"Interest Conveyed: {grantor.get('interest_conveyed', '0')}%\n"
+                analyses_text += f"Interest Reserved: {grantor.get('interest_reserved', '0')}%\n"
+                
+                grantees = analysis.get('grantees', [])
+                analyses_text += f"\nGrantees:\n"
+                for grantee in grantees:
+                    analyses_text += f"  - {grantee.get('name', 'N/A')}: {grantee.get('interest_received', '0')}%\n"
+                
+                conveyance_analysis = analysis.get('conveyance_analysis', {})
+                analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n"
+                analyses_text += f"\nTotal Interest Conveyed: {conveyance_analysis.get('total_interest_conveyed', '0')}%\n"
+                analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n"
+                analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n"
+                analyses_text += f"Conveyance Language: {conveyance_analysis.get('conveyance_language', 'N/A')}\n"
+            
+            target_township = target_property.get('Township', 'N/A')
+            target_range = target_property.get('Range', 'N/A')
+            target_section = target_property.get('Section', 'N/A')
+            target_aliquot = target_property.get('aliquot', 'N/A')
+            
+            contents = [
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_text(text=f"""Analyze the complete chain of title for a mineral property and calculate the final ownership percentages.
+
+TARGET PROPERTY:
+- Township: {target_township}
+- Range: {target_range}
+- Section: {target_section}
+- Aliquot: {target_aliquot}
+
+INITIAL OWNERSHIP: {initial_ownership}% (assumed starting ownership)
+
+CHRONOLOGICAL TRANSACTION CHAIN:
+{analyses_text}
+
+ANALYSIS INSTRUCTIONS:
+1. Process each transaction in chronological order (already sorted by recording date)
+2. For each transaction that matches the target property:
+   - Track how ownership changes from grantor to grantees
+   - Account for any reservations by the grantor
+   - Handle multiple grantees and their respective percentages
+   - Consider special conditions  or limitations
+3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and the ownership changes
+4. Calculate the cumulative effect of all transactions
+5. Determine the final ownership percentages for all current owners
+6. Validate calculations (total should equal initial ownership unless there are errors)
+
+CALCULATION RULES:
+- Start with initial ownership of {initial_ownership}%
+- For each valid conveyance:
+  * Reduce grantor's ownership by interest_conveyed
+  * Add interest_received to each grantee
+  * Account for any interest_reserved by grantor
+- Track ownership changes through the entire chain
+- Handle complex scenarios like partial interests, joint ownership, etc.
+
+IMPORTANT CONSIDERATIONS:
+- Only process transactions where property_match = true
+- Note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction"
+- Pay attention to reservation language that might affect calculations
+- Handle cases where the same person appears as both grantor and grantee in different transactions
+- Account for fractional interests and ensure percentages are accurate
+- Label the unknown owners as "Unknown Owner"
+- Note any discrepancies or calculation errors
+
+Output Format:
+{{
+   "final_ownership_analysis": {{
+      "total_transactions_processed": <number>,
+      "valid_conveyances_count": <number>,
+      "initial_ownership_percentage": {initial_ownership}
+   }},
+   "ownership_changes": [
+         {{
+            "transaction_id": <transaction id>,
+            "recording_date": "<Recording Date>",
+            "grantor": "<name>",
+            "grantees": ["<name1>", "<name2>"],
+            "interest_conveyed": <percentage>,
+            "interest_reserved": <percentage>,
+            "ownership_before": {{"<owner>": <percentage>}},
+            "ownership_after": {{"<owner>": <percentage>}}
+         }}
+      ]
+   "final_ownership": [
+      {{
+         "name": "<owner_name>",
+         "final_percentage": <final_percentage>,
+         "transaction_id": <transaction id>
+      }}
+      //...if there are more owners, add them here
+   ],
+   "ownership_validation": {{
+      "total_percentage": <sum_of_all_final_percentages>,
+      "expected_total": {initial_ownership},
+      "calculation_valid": true/false,
+      "discrepancies": ["<any issues found>"]
+   }},
+   "summary": {{
+      "primary_current_owners": ["<main owners with significant percentages>"],
+      "total_owners_count": <number>,
+      "largest_ownership_percentage": <percentage>,
+      "smallest_ownership_percentage": <percentage>,
+      "ownership_complexity": "simple/moderate/complex"
+   }},
+   "analysis_confidence": "high/medium/low",
+   "analysis_notes": "<detailed explanation of the ownership calculation process and any special considerations, USE transaction id to reference the transaction>"
+}}
+
+CRITICAL NAME MATCHING REQUIREMENTS:
+- Make sure all names in ownership_changes is consistent, for example if grantee or grantor name is "SCHNEIDER VICTOR A Estate" then the name in ownership_before or ownership_after should be also "SCHNEIDER VICTOR A Estate" 
+
+CRITICAL CALCULATION REQUIREMENTS:
+1. Process transactions in exact chronological order
+2. Ensure mathematical accuracy in all percentage calculations
+3. Account for all ownership transfers and reservations
+4. Validate that total ownership percentages equal the initial amount
+5. Handle edge cases like self-conveyances, partial interests, and complex ownership structures
+6. Provide clear documentation of how final percentages were derived"""),
+                    ],
+                ),
+            ]
+            
+            generate_content_config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+            )
+            
+            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro")
+            
+            # Log token usage
+            token_usage = {}
+            if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                input_tokens = response.usage_metadata.prompt_token_count
+                output_tokens = response.usage_metadata.candidates_token_count
+                total_tokens = response.usage_metadata.total_token_count
+                token_usage = {
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens
+                }
+                logger.info(f"Final ownership analysis token usage - Input: {input_tokens}, Output: {output_tokens}, Total: {total_tokens}")
+            
+            # Parse JSON response
+            try:
+                result = self._parse_json_response(response.text)
+                result["token_usage"] = token_usage
+                logger.info("Successfully deduced final ownership using Gemini AI")
+                return result
+            except json.JSONDecodeError as json_error:
+                logger.error(f"JSON parsing error in final ownership analysis: {json_error}")
+                logger.error(f"Attempting to repair JSON...")
+                try:
+                    result = json_repair.loads(response.text)
+                    result["token_usage"] = token_usage
+                    logger.info("Successfully parsed final ownership JSON after repair")
+                    return result
+                except Exception as repair_error:
+                    logger.error(f"Final ownership JSON repair failed: {repair_error}")
+                    # Return fallback structure
+                    return {
+                        "error": "JSON parsing failed",
+                        "raw_response": response.text,
+                        "final_ownership_percentages": {},
+                        "analysis_confidence": "low",
+                        "token_usage": token_usage
+                    }
+            
+        except GeminiOCRError:
+            raise  # Re-raise our custom errors
+        except Exception as e:
+            error_info = self._handle_api_error(e, "deduce_final_ownership")
+            logger.error(f"Unexpected error in deduce_final_ownership: {str(e)}")
+            raise GeminiOCRError(f"Failed to deduce final ownership: {str(e)}", error_info["error_type"], e)
 
 
 def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0) -> GeminiOCREngine:

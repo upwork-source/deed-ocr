@@ -274,6 +274,27 @@ class DeedOCRGUI:
         
         tk.Button(search_output_frame, text="Browse", command=self.browse_search_output).pack(side=tk.RIGHT, padx=(5,0))
         
+        # PDF download options
+        pdf_download_frame = tk.Frame(output_search_frame)
+        pdf_download_frame.pack(fill=tk.X, pady=(10,0))
+        
+        self.download_pdfs_var = tk.BooleanVar()
+        pdf_checkbox = tk.Checkbutton(pdf_download_frame, text="Download PDFs from search results:", 
+                                     variable=self.download_pdfs_var, command=self.toggle_pdf_download)
+        pdf_checkbox.pack(side=tk.LEFT)
+        
+        pdf_download_path_frame = tk.Frame(output_search_frame)
+        pdf_download_path_frame.pack(fill=tk.X, pady=5)
+        
+        self.pdf_download_dir_var = tk.StringVar()
+        self.pdf_download_entry = tk.Entry(pdf_download_path_frame, textvariable=self.pdf_download_dir_var, 
+                                          state='disabled')
+        self.pdf_download_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        
+        self.pdf_download_btn = tk.Button(pdf_download_path_frame, text="Browse", 
+                                         command=self.browse_pdf_download_dir, state='disabled')
+        self.pdf_download_btn.pack(side=tk.RIGHT, padx=(5,0))
+        
         # Search button
         search_btn = tk.Button(search_frame, text="Search Records", command=self.search_weld_county,
                               bg="#2196F3", fg="white", font=("Arial", 12, "bold"), height=2)
@@ -479,17 +500,27 @@ Auto-Loading Settings:
 Features:
 - PDF Processing: Extract legal descriptions from deed PDFs
 - Weld County Search: Search recorder's database for records
+  * NEW: Can now download PDFs directly from search results
+  * Check "Download PDFs from search results" and select a download directory
 - Stage 3 Tracking: Track mineral interest ownership changes through time
 - Stage-2 Processing: Batch operations on folders
 
 Tips:
 - Start with a single PDF file to test the system
 - Use High Accuracy Mode for better results (slower)
-- Stage 3 requires both API keys and can take significant time for complex ownership chains"""
+- Stage 3 requires both API keys and can take significant time for complex ownership chains
+- PDF downloads from Weld County search are saved using instrument numbers as filenames
+- Large searches with PDF downloads may take considerable time"""
         
-        instructions_label = tk.Label(instructions_frame, text=instructions_text, 
-                                     justify=tk.LEFT, wraplength=700)
-        instructions_label.pack(anchor=tk.W)
+        # Use ScrolledText instead of Label for scrollable instructions
+        instructions_text_widget = scrolledtext.ScrolledText(instructions_frame, height=15, 
+                                                            wrap=tk.WORD, state=tk.DISABLED)
+        instructions_text_widget.pack(fill=tk.BOTH, expand=True)
+        
+        # Insert the instructions text
+        instructions_text_widget.config(state=tk.NORMAL)
+        instructions_text_widget.insert(tk.END, instructions_text)
+        instructions_text_widget.config(state=tk.DISABLED)
         
     def browse_input_file(self):
         """Browse for input PDF file."""
@@ -521,6 +552,22 @@ Tips:
         )
         if filename:
             self.search_output_var.set(filename)
+            
+    def toggle_pdf_download(self):
+        """Toggle PDF download fields based on checkbox state."""
+        if self.download_pdfs_var.get():
+            self.pdf_download_entry.config(state='normal')
+            self.pdf_download_btn.config(state='normal')
+        else:
+            self.pdf_download_entry.config(state='disabled')
+            self.pdf_download_btn.config(state='disabled')
+            self.pdf_download_dir_var.set("")
+            
+    def browse_pdf_download_dir(self):
+        """Browse for PDF download directory."""
+        foldername = filedialog.askdirectory(title="Select directory to download PDFs")
+        if foldername:
+            self.pdf_download_dir_var.set(foldername)
             
     def browse_trs_complete(self):
         """Browse for TRS complete file."""
@@ -783,6 +830,10 @@ Tips:
             cmd.extend(["--range", self.range_var.get().strip()])
         if self.search_output_var.get().strip():
             cmd.extend(["--output", self.search_output_var.get().strip()])
+            
+        # Add PDF download options
+        if self.download_pdfs_var.get() and self.pdf_download_dir_var.get().strip():
+            cmd.extend(["--download-pdfs", self.pdf_download_dir_var.get().strip()])
             
         # Add session ID if provided
         session_id = self.weld_session_var.get().strip()

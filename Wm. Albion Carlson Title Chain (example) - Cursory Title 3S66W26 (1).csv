@@ -1,0 +1,41 @@
+Grantor,Rec. No.,Grantee,Type of Instrument,Township,Range,Section,Aliquot,MI Grantee,MI Grantor,Examiner Notes,Instrument Date,Recording Date
+['Wm. Albion Carlson'],1170220,-,OGL,5N,66W,29,SE,,100.00%,Initial OGL. 100% MI assumption,,
+['Wm. Albion Carlson'],1170220,-,OGL,5N,66W,7,"W2NW,W2W2E2NW,NWSW,W2NESW,W2SENESW",,100.00%,Initial OGL. 100% MI assumption,,
+"CARLSON WILLIAM ALBION
+CARLSON WM ALBION","CARLSON WILLIAM ALBION
+CARLSON WM ALBION","SCHNEIDER VICTOR A
+SCHNEIDER MARGERETHE A, as joint tenants",Deed,5N,66W,7,"W2NW,W2W2E2NW,NWSW,W2NESW,W2SENESW",100.00%,,"All of grantor's interest conveyed
+Resulting owner after the deed takes effect",03/12/1992,
+"CARLSON WM ALBION
+CARLSON W A
+CARLSON WILLIAM A",2293850,WARFIELD LOUISA C,Personal Representative's Deed,5N,66W,29,SE,,100.00%,"Grantor reserves all oil, gas and mineral interests",,
+"CARLSON WM ALBION
+CARLSON W A
+CARLSON WILLIAM A",2293852,CARLSON WILLIAM JOHN ERIC,Personal Representative's Deed,5N,66W,29,SE,,100.00%,"Grantor reserves all oil, gas and mineral interests",,
+"CARLSON WM ALBION
+CARLSON W A
+CARLSON WILLIAM A",2293856,"CARLSON JANE (30%)
+CARLSON WILLIAM ALBION II (10%)
+CARLSON ALBION JOHN (10%)
+CARLSON WILLIAM JOHN ERIC (10%)
+TONSO JENN JO ANN (10%)
+MC GECHIE SONJENNE (10%)
+WARFIELD LOUISA CAROLINE (10%)
+BREUER ALOIS JOY (10%)",Personal Representative's Deed,"5N
+(not found in document)","66W
+(not found in document)","29
+(not found in document)","SE
+(not found in document)",100.00%,,"We need to confirm that the stage 2 script catches this language: 
+
+""ALL MINERAL INTERESTS IN WELD COUNTY CONVEYED:
+Notwithstanding the specificity of the foregoing descriptions, it is the intent of Grantor to convey, and Grantor hereby conveys, to Grantees all of the decedent’s interest in all oil, gas and other minerals, of whatsoever kind and character, situated in Weld County, Colorado, whether or not described above.""
+
+The LLM processing this data also has to catch the language so it should be added to the prompt",06/16/1992,
+,,CARLSON JANE (30%),,5N,66W,29,SE,30.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,CARLSON WILLIAM ALBION II (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,CARLSON ALBION JOHN (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,CARLSON WILLIAM JOHN ERIC (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,TONSO JENN JO ANN (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,MC GECHIE SONJENNE (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,WARFIELD LOUISA CAROLINE (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,
+,,BREUER ALOIS JOY (10%),,5N,66W,29,SE,10.00%,,Resulting owners after deed takes effect,06/16/1992,

@@ -177,7 +177,6 @@ class WeldCountySearcher:
             
             # Find the grantee section
             # Look for the GRANTEE: label and extract all list items after it
-            print("Looking for GRANTEE section...")
             for strong_tag in soup.find_all('strong'):
                 if 'GRANTEE:' in strong_tag.get_text().upper():
                     
@@ -203,7 +202,6 @@ class WeldCountySearcher:
                         #print(f"Found ul tag: {ul_tag}")
                         
                         if ul_tag:
-                            print("Extracting li items...")
                             # Extract all li items (both visible and hidden)
                             all_lis = ul_tag.find_all('li')
                             #print(f"Found {len(all_lis)} li items")
@@ -220,7 +218,7 @@ class WeldCountySearcher:
                                 #print(f"Extracted text: '{text}'")
                                 if text and text not in grantees:
                                     grantees.append(text)
-                                    print(f"Added to grantees: {text}")
+
                             break
                     
                     # Alternative approach: look in the broader container
@@ -288,14 +286,17 @@ class WeldCountySearcher:
                     record['instrument_number'] = parts[0]
                     record['document_type'] = parts[1]
                     record['recording_date'] = parts[2].split(' ')[0]  # Get just the date part
+                    record['recording_date_full'] = parts[2]
                 else:
                     record['instrument_number'] = None
                     record['document_type'] = None
                     record['recording_date'] = None
+                    record['recording_date_full'] = None
             else:
                 record['instrument_number'] = None
                 record['document_type'] = None
                 record['recording_date'] = None
+                record['recording_date_full'] = None
             
             # Extract additional data columns
             record['grantors'] = self._extract_column_data(item, 'Grantor')

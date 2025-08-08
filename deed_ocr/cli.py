@@ -790,6 +790,11 @@ def process(
     is_flag=True,
     help="Enable verbose output",
 )
+@click.option(
+    "--download-pdfs",
+    type=click.Path(path_type=Path),
+    help="Directory to download PDFs to (enables PDF download for search results)",
+)
 def weld_search(
     document_number: str,
     start_date: str,
@@ -804,6 +809,7 @@ def weld_search(
     page: int,
     jsessionid: str,
     verbose: bool,
+    download_pdfs: Path,
 ):
     """
     Search Weld County Recorder records.
@@ -824,6 +830,9 @@ def weld_search(
         
         # Save results to file
         deed-ocr weld-search --grantor "SMITH" --output results.json
+        
+        # Search and download PDFs to a directory
+        deed-ocr weld-search --grantor "SMITH" --download-pdfs ./pdfs/
     
     Note: You must set WELD_JSESSIONID environment variable or use --jsessionid option.
     Get this value from your browser's developer tools when logged into the Weld County site.
@@ -878,6 +887,31 @@ def weld_search(
         
         if verbose:
             click.echo(f"✅ Found {len(results)} results")
+        
+        # Download PDFs if requested
+        if download_pdfs and results:
+            if verbose:
+                click.echo(f"📁 Downloading PDFs to: {download_pdfs}")
+            
+            from deed_ocr.utils.weld_search import WeldCountySearcher
+            
+            # Create output directory
+            download_pdfs.mkdir(parents=True, exist_ok=True)
+            
+            # Create searcher instance for downloading
+            searcher = WeldCountySearcher(jsessionid)
+            
+            # Download all PDFs
+            downloaded_files = searcher.download_all_pdfs(
+                results, 
+                output_dir=str(download_pdfs),
+                use_instrument_numbers=True
+            )
+            
+            if verbose:
+                click.echo(f"📄 Downloaded {len(downloaded_files)} PDFs:")
+                for file_path in downloaded_files:
+                    click.echo(f"    ✅ {file_path}")
         
         # Output results
         if output:

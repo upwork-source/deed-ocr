@@ -39,6 +39,7 @@ import csv
 # Add the parent directory to the path to import deed_ocr modules
 sys.path.append(str(Path(__file__).parent))
 load_dotenv(override=True)
+print(os.getenv("WELD_JSESSIONID"))
 
 from deed_ocr.utils.weld_search import WeldCountySearcher, WeldCountySearchError
 from deed_ocr.utils.list_docs import list_doc  # Import document type filter list
@@ -85,13 +86,13 @@ def clean_name_for_search(name: str) -> str:
 
 def parse_fraction(fraction_str: str) -> float:
     """
-    Parse a fraction string and return as a decimal.
+    Parse a fraction string and return as a percentage value.
     
     Args:
-        fraction_str: String like "1/2", "0.25", "25%", "undivided 1/8"
+        fraction_str: String like "1/2", "0.25", "25%", "undivided 1/8", or plain integers like "30"
         
     Returns:
-        Float representation of the fraction
+        Float representation as percentage (e.g., 30.0 for 30%)
     """
     if not fraction_str or str(fraction_str).lower() in ['none', 'null', '']:
         return 0.0
@@ -103,17 +104,21 @@ def parse_fraction(fraction_str: str) -> float:
     clean_str = re.sub(r'^(an?\s+)?(undivided\s+)?', '', clean_str)
     clean_str = re.sub(r'\s+(interest|rights?|estate)$', '', clean_str)
     
-    # Handle percentage
+    # Handle percentage with % symbol
     if '%' in clean_str:
         try:
-            return float(clean_str.replace('%', '')) / 100.0
+            return float(clean_str.replace('%', ''))  # Keep as percentage
         except:
             return 0.0
     
-    # Handle decimal
+    # Handle decimal values (like 0.25 for 25%)
     try:
         if '/' not in clean_str and '.' in clean_str:
-            return float(clean_str)
+            value = float(clean_str)
+            if value < 1:
+                return value * 100.0  # Convert decimal to percentage
+            else:
+                return value  # Already a percentage
     except:
         pass
     
@@ -124,17 +129,28 @@ def parse_fraction(fraction_str: str) -> float:
         if fraction_match:
             numerator = int(fraction_match.group(1))
             denominator = int(fraction_match.group(2))
-            return float(Fraction(numerator, denominator))
+            decimal_value = float(Fraction(numerator, denominator))
+            return decimal_value * 100.0  # Convert to percentage
     except:
         pass
     
     # Handle special cases
     if 'all' in clean_str or 'entire' in clean_str or '100' in clean_str:
-        return 1.0
+        return 100.0
     if 'half' in clean_str:
-        return 0.5
+        return 50.0
     if 'quarter' in clean_str:
-        return 0.25
+        return 25.0
+    
+    # Handle plain integers (like "30", "10") - FIXED
+    try:
+        # If it's just a number without any special formatting
+        if clean_str.isdigit() or (clean_str.replace('.', '').isdigit() and clean_str.count('.') <= 1):
+            value = float(clean_str)
+            # Treat all plain numbers as percentage values
+            return value  # "30" → 30.0%, not 0.30%
+    except:
+        pass
     
     # Default to 0 if can't parse
     return 0.0
@@ -205,7 +221,7 @@ class ChainOfTitleEntry:
     def __init__(self, grantor: str = "", rec_no: str = "", grantee: str = "", 
                  township: str = "", range_val: str = "", section: str = "", 
                  aliquot: str = "", mi_grantee: float = 0.0, mi_grantor: float = 0.0, 
-                 examiner_notes: str = "", **kwargs):
+                 examiner_notes: str = "", document_type: str = "", instrument_date: str = "", **kwargs):
         self.grantor = grantor
         self.rec_no = rec_no
         self.grantee = grantee
@@ -216,44 +232,51 @@ class ChainOfTitleEntry:
         self.mi_grantee = mi_grantee
         self.mi_grantor = mi_grantor
         self.examiner_notes = examiner_notes
+        self.document_type = document_type
+        self.instrument_date = instrument_date
         
         # Additional metadata for tracking
         self.generation = kwargs.get('generation', 0)
         self.pdf_path = kwargs.get('pdf_path', '')
         self.analysis_path = kwargs.get('analysis_path', '')
         self.recording_date = kwargs.get('recording_date', '')
+        self.recording_date_full = kwargs.get('recording_date_full', '')
         self.processing_order = kwargs.get('processing_order', 0)
         
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for CSV export with simplified format."""
+        """Convert to dictionary for CSV export aligned to target format."""
         return {
             'Grantor': self.grantor,
             'Rec. No.': self.rec_no,
             'Grantee': self.grantee,
+            'Type of Instrument': self.document_type,
             'Township': self.township,
             'Range': self.range,
             'Section': self.section,
             'Aliquot': self.aliquot,
-            'Recording Date': self.recording_date,
-            'Examiner Notes': self.examiner_notes,
             'MI Grantee': f"{self.mi_grantee:.2f}%" if self.mi_grantee > 0 else "",
-            'MI Grantor': f"{self.mi_grantor:.2f}%" if self.mi_grantor > 0 else ""
+            'MI Grantor': f"{self.mi_grantor:.2f}%" if self.mi_grantor > 0 else "",
+            'LLM Notes': self.examiner_notes,
+            'Instrument Date': self.instrument_date,
+            'Recording Date': self.recording_date,
         }
 
 
 class MineralInterestTracker:
     """Tracks mineral interest ownership changes through time."""
     
-    def __init__(self, api_key: Optional[str] = None, jsessionid: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, jsessionid: Optional[str] = None, regenerate_only: bool = False):
         """
         Initialize the tracker.
         
         Args:
             api_key: Google AI API key
             jsessionid: Weld County session ID
+            regenerate_only: If True, only regenerate final outputs using existing PDFs and analysis files
         """
         self.api_key = api_key or os.getenv("GOOGLE_AI_API_KEY")
         self.jsessionid = jsessionid or os.getenv("WELD_JSESSIONID")
+        self.regenerate_only = regenerate_only
         
         if not self.api_key:
             raise ValueError("Google AI API key is required. Set GOOGLE_AI_API_KEY environment variable.")
@@ -318,14 +341,19 @@ class MineralInterestTracker:
             
             results = self.searcher.search(search_params, fetch_detailed_grantees=True)
             
-            # Sort results chronologically by recording_date
-            def parse_date(date_str):
+            # Sort results chronologically by recording_date_full (includes time for more precision)
+            def parse_date_full(date_str):
                 try:
-                    return datetime.strptime(date_str, "%m/%d/%Y")
+                    # Try full format first: "10/20/2022 01:15 PM"
+                    return datetime.strptime(date_str, "%m/%d/%Y %I:%M %p")
                 except:
-                    return datetime.min
+                    try:
+                        # Fallback to date only format: "10/20/2022"
+                        return datetime.strptime(date_str, "%m/%d/%Y")
+                    except:
+                        return datetime.min
             
-            sorted_results = sorted(results, key=lambda x: parse_date(x.get('recording_date', '')))
+            sorted_results = sorted(results, key=lambda x: parse_date_full(x.get('recording_date_full', x.get('recording_date', ''))))
             
             logger.info(f"Found {len(sorted_results)} records for {grantor_name}")
             return sorted_results
@@ -362,6 +390,9 @@ class MineralInterestTracker:
         current_target_property = target_property.copy()
         current_mi = current_target_property.get("Owners_MI", 100.0)
         
+        if self.regenerate_only:
+            logger.info(f"🔄 REGENERATE MODE: Using existing PDFs and analysis files to regenerate final outputs")
+        
         logger.info(f"📊 Processing {len(search_results)} documents chronologically (by recording_date)")
         logger.info(f"🎯 Starting MI percentage: {current_mi:.2f}%")
         
@@ -372,6 +403,7 @@ class MineralInterestTracker:
             
             instrument_number = result.get('instrument_number', f'doc_{i}')
             recording_date = result.get('recording_date', 'Unknown')
+            recording_date_full = result.get('recording_date_full', recording_date)  # Fallback to recording_date if full not available
             
             # Skip if this is the same as initial reception number
             if initial_reception_number and instrument_number == initial_reception_number:
@@ -392,6 +424,9 @@ class MineralInterestTracker:
                     logger.info(f"📁 PDF already exists: {instrument_number}")
                     downloaded_path = str(pdf_path)
                 else:
+                    if self.regenerate_only:
+                        logger.warning(f"⚠️  REGENERATE MODE: PDF not found for {instrument_number}")
+                    
                     # Download PDF
                     logger.info(f"⬇️  Downloading: {instrument_number}")
                     downloaded_path = self.searcher.download_pdf(
@@ -406,16 +441,34 @@ class MineralInterestTracker:
                     logger.info(f"📊 Loading existing analysis: {instrument_number}")
                     with open(analysis_path, 'r') as f:
                         analysis = json.load(f)
+                        #add recording_date_full to analysis
+                        #if recording_date_full is not in the analysis, add it, and overwrite saved analysis
+                        if "recording_date_full" not in analysis:
+                            analysis["recording_date_full"] = recording_date_full
+                            with open(analysis_path, 'w') as f:
+                                json.dump(analysis, f, indent=2)
+                                
+                        if "instrument_number" not in analysis:
+                            analysis["instrument_number"] = instrument_number
+                            with open(analysis_path, 'w') as f:
+                                json.dump(analysis, f, indent=2)
                 else:
+                    if self.regenerate_only:
+                        logger.warning(f"⚠️  REGENERATE MODE: Analysis not found for {instrument_number}, skipping")
+                    
                     # Analyze the PDF with current MI percentage
                     logger.info(f"🤖 Analyzing with AI: {instrument_number}, Current Owner_MI: {current_mi:.2f}%")
                     analysis = self.analyze_mineral_conveyance(downloaded_path, current_target_property, result)
                     
                     # Save LLM analysis output
                     with open(analysis_path, 'w') as f:
+                        #add recording_date_full to analysis
+                        analysis["recording_date_full"] = recording_date_full
+                        analysis["instrument_number"] = instrument_number
+                        #print(f"Recording date full for {instrument_number}: {recording_date_full}")
                         json.dump(analysis, f, indent=2)
                     logger.info(f"💾 Saved analysis: {analysis_path}")
-                
+                #print("Recording date full: ", recording_date_full)
                 # Add metadata from search result
                 analysis.update({
                     "instrument_number": instrument_number,
@@ -424,7 +477,11 @@ class MineralInterestTracker:
                     "analysis_path": str(analysis_path),
                     "generation": generation,
                     "recording_date": recording_date,
-                    "processing_order": i + 1
+                    "recording_date_full": recording_date_full,
+                    "processing_order": i + 1,
+                    "conveyance_metadata": {
+                        "grantor_mi_before_conveyance": current_mi  # Capture MI before this conveyance
+                    }
                 })
                 
                 # Check if this is a relevant conveyance
@@ -444,14 +501,22 @@ class MineralInterestTracker:
                         if final_grantor_str:
                             try:
                                 final_grantor_percentage = parse_fraction(str(final_grantor_str))
+                                if final_grantor_percentage < 0:
+                                    logger.warning(f"⚠️ AI calculated negative percentage ({final_grantor_percentage:.2f}%) - setting to 0%")
+                                    final_grantor_percentage = 0.0
+                                elif final_grantor_percentage > current_mi:
+                                    logger.warning(f"⚠️ AI calculated percentage ({final_grantor_percentage:.2f}%) > current MI ({current_mi:.2f}%) - keeping current")
+                                    final_grantor_percentage = current_mi
                                 
                                 # Update current MI for next analysis
                                 old_mi = current_mi
                                 current_mi = final_grantor_percentage
                                 current_target_property["Owners_MI"] = current_mi
                                 
-                                logger.info(f"🔄 MI UPDATED: {old_mi:.2f}% → {current_mi:.2f}% (for next analysis)")
-                                
+                                if current_mi < 0:
+                                    logger.error(f"🚨 CRITICAL: Negative MI detected! {old_mi:.2f}% → {current_mi:.2f}%")
+                                else:
+                                    logger.info(f"🔄 MI UPDATED: {old_mi:.2f}% → {current_mi:.2f}% (for next analysis)")
                             except Exception as e:
                                 logger.warning(f"Failed to parse final_grantor_owner_percentage '{final_grantor_str}': {e}")
                                 
@@ -519,30 +584,37 @@ class MineralInterestTracker:
             section = search_result.get("section", "")
             aliquot = search_result.get("aliquot", "")
         
-        # Use analysis_notes as examiner notes
+        # Use analysis_notes as LLM notes
         examiner_notes = conveyance.get("analysis_notes", "")
+        instrument_date = conveyance.get("document_date", "")
         
         if conveyance.get("conveys_interest", False):
             # Interest is conveyed - create separate entry for each grantee
             grantees = conveyance.get("grantees", [])
+            # Determine document type from analysis (prefer subtype), or search result
+            doc_type = (
+                conveyance.get("document_subtype")
+                or conveyance.get("document_type")
+                or conveyance.get("search_result", {}).get("document_type", "")
+            )
             
             if grantees:
-                # Get final grantor percentage from analysis
-                final_grantor_percentage = 0.0
-                conveyance_analysis = conveyance.get("conveyance_analysis", {})
-                if conveyance_analysis:
-                    final_grantor_str = conveyance_analysis.get("final_grantor_owner_percentage", "0")
-                    final_grantor_percentage = parse_fraction(str(final_grantor_str))
+                # Determine grantor pre-conveyance percentage (for MI Grantor column)
+                conveyance_metadata = conveyance.get("conveyance_metadata", {})
+                pre_conveyance_mi = conveyance_metadata.get("grantor_mi_before_conveyance", current_grantor_mi)
                 
                 # Create separate entry for each grantee
                 for grantee in grantees:
                     grantee_name = grantee.get("name", "")
                     if grantee_name:
-                        # Parse individual interest received
+                        # Parse individual interest received (fraction of grantor's interest)
                         interest_received = grantee.get("interest_received", "")
                         individual_grantee_percent = 0.0
                         if interest_received:
                             individual_grantee_percent = parse_fraction(interest_received)
+                        
+                        # Convert to percentage of total property
+                        actual_grantee_percent_total = pre_conveyance_mi * (individual_grantee_percent / 100.0) if individual_grantee_percent > 0 else 0.0
                         
                         # Create entry for this specific grantee
                         entry = ChainOfTitleEntry(
@@ -553,19 +625,24 @@ class MineralInterestTracker:
                             range_val=range_val,
                             section=section,
                             aliquot=aliquot,
-                            mi_grantee=individual_grantee_percent,  # Individual percentage
-                            mi_grantor=final_grantor_percentage,    # Same for all entries from this conveyance
+                            mi_grantee=actual_grantee_percent_total,  # Percentage of total property
+                            mi_grantor=pre_conveyance_mi,    # Grantor MI before this conveyance
                             examiner_notes=examiner_notes,
+                            document_type=doc_type,
+                            instrument_date=instrument_date,
                             generation=generation,
                             pdf_path=conveyance.get("pdf_path", ""),
                             analysis_path=conveyance.get("analysis_path", ""),
                             recording_date=conveyance.get("recording_date", ""),
+                            recording_date_full=conveyance.get("recording_date_full", conveyance.get("recording_date", "")),
                             processing_order=conveyance.get("processing_order", 0)
                         )
                         
                         self.chain_of_title.append(entry)
-                        logger.info(f"Added conveyance entry: {grantor_name} -> {grantee_name} "
-                                   f"(MI Grantee: {individual_grantee_percent:.2f}%, MI Grantor: {final_grantor_percentage:.2f}%)")
+                        logger.info(
+                            f"Added conveyance entry: {grantor_name} -> {grantee_name} "
+                            f"(MI Grantee: {actual_grantee_percent_total:.2f}%, MI Grantor: {pre_conveyance_mi:.2f}%)"
+                        )
             else:
                 logger.warning(f"Conveys interest but no grantees found for {instrument_number}")
         else:
@@ -573,22 +650,253 @@ class MineralInterestTracker:
             logger.info(f"Property matches but no interest conveyed - grantor reserves percentage: {current_grantor_mi:.2f}%")
     
     def export_chain_of_title(self, output_dir: Path):
-        """Export chain of title to CSV format, sorted chronologically."""
-        # Create DataFrames
-        chain_data = [entry.to_dict() for entry in self.chain_of_title]
+        """Export chain of title to CSV format based on final ownership analysis."""
+        # Check if final ownership analysis exists
+        final_ownership_file = output_dir / "final_ownership_analysis.json"
+        
+        if final_ownership_file.exists():
+            return self.export_chain_of_title_from_analysis(output_dir)
+        else:
+            # Fallback to original method if analysis doesn't exist
+            return self.export_chain_of_title_original(output_dir)
+    
+    def export_chain_of_title_from_analysis(self, output_dir: Path):
+        """Export chain of title based on final ownership analysis."""
+        final_ownership_file = output_dir / "final_ownership_analysis.json"
+        
+        try:
+            with open(final_ownership_file, 'r', encoding='utf-8') as f:
+                ownership_analysis = json.load(f)
+        except Exception as e:
+            logger.error(f"Error reading final ownership analysis: {e}")
+            return self.export_chain_of_title_original(output_dir)
+        
+        ownership_changes = ownership_analysis.get('ownership_changes', [])
+        if not ownership_changes:
+            logger.warning("No ownership changes found in final analysis")
+            return self.export_chain_of_title_original(output_dir)
+        
+        # Get target property info from the tracker's initial data
+        # We'll need to pass this or get it from elsewhere
+        target_property = getattr(self, 'current_target_property', {})
+        
+        chain_data = []
+        
+        # Get initial reception number from the tracker if available
+        initial_reception_number = getattr(self, 'initial_reception_number', '')
+        
+        # Add initial entry if we have target property info
+        if target_property:
+            initial_grantor = ownership_changes[0].get('grantor', '') if ownership_changes else ''
+            if initial_grantor:
+                chain_data.append({
+                    'Grantor': initial_grantor,
+                    'Rec. No.': initial_reception_number,
+                    'Grantee': '',
+                    'Type of Instrument': '',
+                    'Township': target_property.get('Township', ''),
+                    'Range': target_property.get('Range', ''),
+                    'Section': target_property.get('Section', ''),
+                    'Aliquot': target_property.get('aliquot', ''),
+                    'MI Grantee': '',
+                    'MI Grantor': '100.00%',
+                    'LLM Notes': '',
+                    'Instrument Date': '',
+                    'Recording Date': ''
+                })
+        
+
+        # Process each ownership change
+        for change in ownership_changes:
+            transaction_id = change.get('transaction_id', '')
+            recording_date = change.get('recording_date', '')
+            grantor = change.get('grantor', '')
+            grantees = change.get('grantees', [])
+            ownership_before = change.get('ownership_before', {})
+            ownership_after = change.get('ownership_after', {})
+            
+            # Get analysis notes for this transaction
+            analysis_notes = self.get_analysis_notes_for_transaction(output_dir, transaction_id)
+            # Also attempt to get instrument/document date and doc type from saved analysis JSON
+            instrument_date = ''
+            doc_type = ''
+            try:
+                for analysis_file in output_dir.rglob(f"**/*{transaction_id}_analysis.json"):
+                    with open(analysis_file, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                    instrument_date = data.get('document_date', '') or instrument_date
+                    # Prefer document_subtype when available
+                    doc_type = data.get('document_subtype') or data.get('document_type') or doc_type
+                    if instrument_date and doc_type:
+                        break
+            except Exception:
+                pass
+            
+            # Get grantor's percentage from ownership_before
+            # The grantor name might not exactly match the keys in ownership_before
+            grantor_mi_before = 0.0
+            g_norm = grantor
+            # First pass: exact key (case-insensitive)
+            for owner_name, percentage in ownership_before.items():
+                if str(owner_name).strip().lower() == str(grantor).strip().lower():
+                    grantor_mi_before = percentage
+                    break
+            # Second pass: loose normalized containment match
+            if grantor_mi_before == 0.0 and g_norm:
+                for owner_name, percentage in ownership_before.items():
+                    o_norm = grantor
+                    if not o_norm:
+                        continue
+                    if g_norm in o_norm or o_norm in g_norm:
+                        grantor_mi_before = percentage
+                        break
+            if grantor_mi_before == 0.0:
+                # If no match found, use the first (and likely only) entry
+                grantor_mi_before = list(ownership_before.values())[0] if ownership_before else 0.0
+            
+            # Create entries for each grantee, but only if they actually receive ownership
+            for grantee in grantees:
+                # Skip grantees not found in ownership_after (they didn't actually receive ownership)
+                if grantee not in ownership_after:
+                    logger.debug(f"Skipping grantee {grantee} - not found in ownership_after for transaction {transaction_id}")
+                    continue
+
+                grantee_mi_after = ownership_after.get(grantee, 0.0)
+                grantee_mi_before = ownership_before.get(grantee, 0.0)
+
+                # Skip if no positive ownership after the transaction
+                if grantee_mi_after is None or grantee_mi_after <= 0:
+                    logger.debug(f"Skipping grantee {grantee} - non-positive ownership_after ({grantee_mi_after}) for transaction {transaction_id}")
+                    continue
+
+                # Skip if the grantee's ownership did not increase compared to before
+                try:
+                    if float(grantee_mi_after) <= float(grantee_mi_before):
+                        logger.debug(
+                            f"Skipping grantee {grantee} - ownership did not increase (before: {grantee_mi_before}, after: {grantee_mi_after}) for transaction {transaction_id}"
+                        )
+                        continue
+                except Exception:
+                    # If conversion fails, proceed conservatively (include)
+                    pass
+
+                recording_date_only = recording_date.split(' ')[0] if isinstance(recording_date, str) and ' ' in recording_date else recording_date
+                chain_data.append({
+                    'Grantor': grantor,
+                    'Rec. No.': transaction_id,
+                    'Type of Instrument': doc_type,
+                    'Grantee': grantee,
+                    'Township': target_property.get('Township', ''),
+                    'Range': target_property.get('Range', ''),
+                    'Section': target_property.get('Section', ''),
+                    'Aliquot': target_property.get('aliquot', ''),
+                    'MI Grantee': f"{grantee_mi_after:.2f}%",
+                    'MI Grantor': f"{grantor_mi_before:.2f}%" if grantor_mi_before > 0 else "",
+                    'LLM Notes': analysis_notes,
+                    'Instrument Date': instrument_date,
+                    'Recording Date': recording_date_only
+                })
+        
+        # Create DataFrame and sort by recording date
         df = pd.DataFrame(chain_data)
         
         if len(df) > 0:
-            # Convert recording date to datetime for proper sorting
             def parse_date_for_sort(date_str):
                 try:
                     if date_str and str(date_str).strip():
-                        return datetime.strptime(str(date_str), "%m/%d/%Y")
+                        # Try full format first: "06/30/1992 04:33 PM"
+                        try:
+                            return datetime.strptime(str(date_str), "%m/%d/%Y %I:%M %p")
+                        except:
+                            # Fallback to date only format: "06/30/1992"
+                            return datetime.strptime(str(date_str), "%m/%d/%Y")
                     else:
                         return datetime.min
                 except:
                     return datetime.min
             
+            # Sort by recording date, then by reception number
+            df['_sort_date'] = df['Recording Date'].apply(parse_date_for_sort)
+            df_sorted = df.sort_values(['_sort_date', 'Rec. No.'], na_position='last')
+            df_sorted = df_sorted.drop(columns=['_sort_date'])
+        else:
+            df_sorted = df
+        
+        # Export to CSV
+        csv_path = output_dir / "chain_of_title.csv"
+        # Reorder columns to exact target format if present
+        desired_columns = [
+            'Grantor', 'Rec. No.', 'Grantee', 'Type of Instrument', 'Township', 'Range',
+            'Section', 'Aliquot', 'MI Grantee', 'MI Grantor', 'LLM Notes', 'Instrument Date', 'Recording Date'
+        ]
+        available_columns = [c for c in desired_columns if c in df_sorted.columns]
+        # Include any extra columns at the end to avoid data loss
+        remaining_columns = [c for c in df_sorted.columns if c not in available_columns]
+        df_sorted[available_columns + remaining_columns].to_csv(csv_path, index=False)
+        logger.info(f"📊 Chain of title exported to CSV based on final ownership analysis: {csv_path}")
+        
+        return csv_path
+
+    def _resolve_document_type_for_transaction(self, output_dir: Path, transaction_id: str) -> str:
+        """Find document_type for a given transaction id by scanning analysis files under this output directory."""
+        try:
+            # Search all analyses for the transaction
+            for analysis_file in output_dir.rglob(f"**/*{transaction_id}_analysis.json"):
+                with open(analysis_file, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                # Prefer explicit document_type
+                doc_type = data.get('document_type')
+                if not doc_type:
+                    # Fallback to search_result.document_type
+                    doc_type = (data.get('search_result') or {}).get('document_type')
+                if doc_type:
+                    return str(doc_type)
+        except Exception:
+            pass
+        return ""
+    
+    def get_analysis_notes_for_transaction(self, output_dir: Path, transaction_id: str) -> str:
+        """Get analysis notes for a specific transaction ID from the individual analysis files."""
+        analysis_file = output_dir / "generation_1" / "CARLSON_WM_ALBION" / "llm_analysis" / f"{transaction_id}_analysis.json"
+        
+        if not analysis_file.exists():
+            # Try to find it in any subdirectory
+            for analysis_file in output_dir.rglob(f"**/*{transaction_id}_analysis.json"):
+                break
+            else:
+                return ""
+        
+        try:
+            with open(analysis_file, 'r', encoding='utf-8') as f:
+                analysis_data = json.load(f)
+            return analysis_data.get('analysis_notes', '')
+        except Exception as e:
+            logger.warning(f"Could not read analysis notes for transaction {transaction_id}: {e}")
+            return ""
+    
+    def export_chain_of_title_original(self, output_dir: Path):
+        """Export chain of title to CSV format, sorted chronologically (original method)."""
+        # Create DataFrames
+        chain_data = [entry.to_dict() for entry in self.chain_of_title]
+        df = pd.DataFrame(chain_data)
+        
+        if len(df) > 0:
+            # Convert recording date to datetime for proper sorting (use full datetime when available)
+            def parse_date_for_sort(date_str):
+                try:
+                    if date_str and str(date_str).strip():
+                        # Try full format first: "10/20/2022 01:15 PM"
+                        try:
+                            return datetime.strptime(str(date_str), "%m/%d/%Y %I:%M %p")
+                        except:
+                            # Fallback to date only format: "10/20/2022"
+                            return datetime.strptime(str(date_str), "%m/%d/%Y")
+                    else:
+                        return datetime.min
+                except:
+                    return datetime.min
+            
+            # Create a temporary column with the best available date format for sorting
             df['_sort_date'] = df['Recording Date'].apply(parse_date_for_sort)
             
             # Sort chronologically by recording date, then by reception number
@@ -601,7 +909,14 @@ class MineralInterestTracker:
         
         # Export to CSV
         csv_path = output_dir / "chain_of_title.csv"
-        df_sorted.to_csv(csv_path, index=False)
+        # Reorder to exact target format when columns exist
+        desired_columns = [
+            'Grantor', 'Rec. No.', 'Grantee', 'Type of Instrument', 'Township', 'Range',
+            'Section', 'Aliquot', 'MI Grantee', 'MI Grantor', 'LLM Notes', 'Instrument Date', 'Recording Date'
+        ]
+        available_columns = [c for c in desired_columns if c in df_sorted.columns]
+        remaining_columns = [c for c in df_sorted.columns if c not in available_columns]
+        df_sorted[available_columns + remaining_columns].to_csv(csv_path, index=False)
         logger.info(f"📊 Chain of title exported to CSV (chronologically sorted): {csv_path}")
         
         return csv_path
@@ -681,6 +996,10 @@ class MineralInterestTracker:
             "County": initial_data.get("County")
         }
         
+        # Store target property and initial reception number for use in export methods
+        self.current_target_property = target_property
+        self.initial_reception_number = reception_number
+        
         # Process each initial grantor independently
         all_grantor_results = {}
         combined_processing_log = []
@@ -755,17 +1074,26 @@ class MineralInterestTracker:
                     search_name = clean_name_for_search(grantor_name)
                     start_date = latest_recording_date  # Use progressive date
                     
-                    # Convert date format if needed (YYYY-MM-DD to MM/DD/YYYY)
-                    if start_date and "-" in start_date:
+                    # Extract just the date part for search API (MM/DD/YYYY format)
+                    # start_date might be in full datetime format from recording_date_full
+                    if start_date:
                         try:
-                            date_obj = datetime.strptime(start_date, "%Y-%m-%d")
-                            start_date = date_obj.strftime("%m/%d/%Y")
+                            # Try parsing as full datetime first
+                            if " " in start_date and ("AM" in start_date or "PM" in start_date):
+                                date_obj = datetime.strptime(start_date, "%m/%d/%Y %I:%M %p")
+                                start_date = date_obj.strftime("%m/%d/%Y")
+                            # Try YYYY-MM-DD format
+                            elif "-" in start_date:
+                                date_obj = datetime.strptime(start_date, "%Y-%m-%d")
+                                start_date = date_obj.strftime("%m/%d/%Y")
+                            # If already in MM/DD/YYYY format, keep as is
                         except:
-                            pass
+                            pass  # Keep original format if parsing fails
                     
                     logger.info(f"🔍 Searching from date: {start_date} (Generation {generation})")
                     
-                    # Search for records
+                    # Search for records (API expects MM/DD/YYYY format for start_date)
+                    # Note: Results will be sorted by recording_date_full for better chronological precision
                     search_results = self.search_grantor_records(search_name, start_date)
                     
                     if not search_results:
@@ -857,19 +1185,44 @@ class MineralInterestTracker:
                             if instrument_number:
                                 processed_documents.add(instrument_number)
                             
-                            # Update latest recording date for next generation
+                            # Update latest recording date for next generation (use full datetime for better precision)
+                            recording_date_full = conveyance.get("recording_date_full", "")
                             recording_date = conveyance.get("recording_date", "")
-                            if recording_date:
+                            
+                            # Use the most accurate date available
+                            best_date_str = recording_date_full if recording_date_full else recording_date
+                            
+                            if best_date_str:
                                 try:
-                                    current_date = datetime.strptime(recording_date, "%m/%d/%Y")
-                                    latest_date = datetime.strptime(generation_latest_date, "%m/%d/%Y") if generation_latest_date else datetime.min
+                                    # Parse current conveyance date with full datetime if available
+                                    try:
+                                        current_date = datetime.strptime(best_date_str, "%m/%d/%Y %I:%M %p")
+                                    except:
+                                        current_date = datetime.strptime(best_date_str, "%m/%d/%Y")
+                                    
+                                    # Parse latest date (could be in either format)
+                                    if generation_latest_date:
+                                        try:
+                                            latest_date = datetime.strptime(generation_latest_date, "%m/%d/%Y %I:%M %p")
+                                        except:
+                                            try:
+                                                latest_date = datetime.strptime(generation_latest_date, "%m/%d/%Y")
+                                            except:
+                                                latest_date = datetime.min
+                                    else:
+                                        latest_date = datetime.min
+                                    
                                     if current_date > latest_date:
-                                        generation_latest_date = recording_date
+                                        generation_latest_date = best_date_str
                                 except:
                                     pass  # Keep existing date if parsing fails
                             
                             # Track grantees for next generation if interest was conveyed
                             if conveyance.get("property_match") and conveyance.get("conveys_interest"):
+                                # Get the MI percentage that this grantor had BEFORE this specific conveyance
+                                conveyance_metadata = conveyance.get("conveyance_metadata", {})
+                                pre_conveyance_mi = conveyance_metadata.get("grantor_mi_before_conveyance", current_mi)
+                                
                                 grantees = conveyance.get("grantees", [])
                                 for grantee in grantees:
                                     grantee_name = grantee.get("name", "")
@@ -879,19 +1232,25 @@ class MineralInterestTracker:
                                         # Calculate grantee's percentage
                                         interest_received = grantee.get("interest_received", "")
                                         if interest_received:
-                                            grantee_percent = parse_fraction(interest_received)
+                                            grantee_percent_of_conveyance = parse_fraction(interest_received)
                                             
-                                            # Add to tracking if they have interest
-                                            if grantee_percent > 0:
-                                                grantor_percentages[grantee_name] = grantee_percent
+                                            # Calculate actual percentage of total property
+                                            if grantee_percent_of_conveyance > 0:
+                                                # Calculate based on the original grantor's MI before this conveyance
+                                                actual_grantee_percent = pre_conveyance_mi * (grantee_percent_of_conveyance / 100.0)
+                                                
+                                                # Add to final ownership tracking
+                                                grantor_percentages[grantee_name] = actual_grantee_percent
                                                 
                                                 # Collect grantees for this generation (will be processed later)
                                                 clean_grantee_name = clean_name_for_search(grantee_name)
                                                 if clean_grantee_name not in processed_grantors:
                                                     # Keep track of the highest percentage if grantee appears multiple times
-                                                    if clean_grantee_name not in generation_grantees or grantee_percent > generation_grantees[clean_grantee_name]:
-                                                        generation_grantees[clean_grantee_name] = grantee_percent
-                                                    logger.debug(f"Collecting grantee for next generation: {clean_grantee_name} ({grantee_percent:.2f}%)")
+                                                    if clean_grantee_name not in generation_grantees or actual_grantee_percent > generation_grantees[clean_grantee_name]:
+                                                        generation_grantees[clean_grantee_name] = actual_grantee_percent
+                                                    logger.debug(f"Collecting grantee for next generation: {clean_grantee_name} ({actual_grantee_percent:.2f}%)")
+                                                
+                                                logger.info(f"  📊 Added final owner: {grantee_name} ({actual_grantee_percent:.2f}% of total property)")
                         
                         # Update latest recording date for next generation search
                         if generation_latest_date != latest_recording_date:
@@ -973,7 +1332,15 @@ class MineralInterestTracker:
                     logger.info(f"🏁 No more grantors to process for {initial_grantor}. Tracking complete.")
                     break
             
-            # Export chain of title for this specific grantor
+            # Generate AI-based final ownership analysis
+            logger.info(f"\nGenerating AI-based final ownership analysis for {initial_grantor}...")
+            ai_ownership_analysis = self.generate_final_ownership_analysis(
+                grantor_output_dir=grantor_output_dir,
+                target_property=target_property,
+                initial_ownership=initial_data.get("Owners_MI", 100.0)
+            )
+            
+            # Export chain of title for this specific grantor (after generating final ownership analysis)
             logger.info(f"\nExporting chain of title for {initial_grantor}...")
             csv_path = self.export_chain_of_title(grantor_output_dir)
             
@@ -998,6 +1365,7 @@ class MineralInterestTracker:
                 "initial_data": initial_data,
                 "target_property": target_property,
                 "final_ownership": final_ownership,
+                "ai_ownership_analysis": ai_ownership_analysis,
                 "total_generations": generation,
                 "chain_of_title_entries": len(self.chain_of_title),
                 "processing_log": grantor_processing_log,
@@ -1052,6 +1420,161 @@ class MineralInterestTracker:
             logger.info(f"  - CSV: {results['csv_export']}")
         
         return combined_results
+
+    def collect_and_sort_valid_analyses(self, grantor_output_dir: Path) -> List[Dict[str, Any]]:
+        """
+        Collect all valid analysis JSON files (property_match=true and conveys_interest=true) 
+        and sort them chronologically by recording_date.
+        
+        Args:
+            grantor_output_dir: Path to the grantor's output directory containing all generations
+            
+        Returns:
+            List of valid analysis dictionaries sorted chronologically
+        """
+        valid_analyses = []
+        
+        # Find all analysis JSON files in the grantor directory
+        analysis_files = list(grantor_output_dir.rglob("**/llm_analysis/*_analysis.json"))
+        
+        logger.info(f"Found {len(analysis_files)} analysis files for chronological sorting")
+        
+        for analysis_file in analysis_files:
+            try:
+                with open(analysis_file, 'r', encoding='utf-8') as f:
+                    analysis_data = json.load(f)
+                
+                # Check if this is a valid analysis (property_match=true and conveys_interest=true)
+                property_match = analysis_data.get('property_match', False)
+                #conveys_interest = analysis_data.get('conveys_interest', False)
+                
+                if property_match:
+                    # Add metadata for sorting
+                    analysis_data['_source_file'] = str(analysis_file)
+                    
+                    # Extract recording date for sorting
+                    recording_date = analysis_data.get('recording_date_full', None) or analysis_data.get('recording_date', '')
+                    analysis_data['_sort_date'] = recording_date
+                    
+                    valid_analyses.append(analysis_data)
+                    logger.debug(f"Valid analysis found: {analysis_file.name} (date: {recording_date})")
+                
+            except Exception as e:
+                logger.warning(f"Error reading analysis file {analysis_file}: {e}")
+                continue
+        
+        # Sort chronologically by recording date
+        def parse_date_for_sort(date_str):
+            """Parse date string for sorting, handling different formats."""
+            from datetime import datetime
+            try:
+                if date_str and str(date_str).strip():
+                    # Try different date formats
+                    #handle format 09/23/1946 12:00 AM
+                    for fmt in ["%Y-%m-%d", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S", "%m/%d/%Y %I:%M %p"]:
+                        try:
+                            return datetime.strptime(str(date_str), fmt)
+                        except ValueError:
+                            continue
+                    # If no format works, try parsing ISO format
+                    try:
+                        return datetime.fromisoformat(str(date_str).replace('Z', '+00:00'))
+                    except:
+                        pass
+                return datetime.min
+            except:
+                return datetime.min
+        
+        # Sort by recording date
+        valid_analyses.sort(key=lambda x: parse_date_for_sort(x.get('recording_date', '')))
+        
+        logger.info(f"Collected and sorted {len(valid_analyses)} valid analyses chronologically")
+        
+        if valid_analyses:
+            logger.info(f"Date range: {valid_analyses[0].get('recording_date', 'N/A')} to {valid_analyses[-1].get('recording_date', 'N/A')}")
+        
+        return valid_analyses
+
+    def generate_final_ownership_analysis(self, grantor_output_dir: Path, target_property: Dict[str, Any], initial_ownership: float = 100.0) -> Dict[str, Any]:
+        """
+        Generate final ownership analysis using AI to process all valid conveyances chronologically.
+        
+        Args:
+            grantor_output_dir: Path to the grantor's output directory
+            target_property: Target property information
+            initial_ownership: Initial ownership percentage (default: 100.0%)
+            
+        Returns:
+            Dictionary containing final ownership analysis
+        """
+        try:
+            # Collect and sort valid analyses chronologically
+            valid_analyses = self.collect_and_sort_valid_analyses(grantor_output_dir)
+            
+            if not valid_analyses:
+                logger.warning("No valid analyses found for final ownership calculation")
+                return {
+                    "error": "No valid conveyances found",
+                    "final_ownership_percentages": {},
+                    "analysis_confidence": "low"
+                }
+            
+            logger.info(f"Processing {len(valid_analyses)} valid conveyances for final ownership analysis")
+            
+            #check if there is a final_ownership_analysis.json file in the grantor_output_dir
+            final_ownership_file = grantor_output_dir / "final_ownership_analysis.json"
+            if final_ownership_file.exists():
+                logger.info(f"Final ownership analysis already exists: {final_ownership_file}")
+                #open the file and print the final_ownership
+                with open(final_ownership_file, 'r') as f:
+                    final_ownership_result = json.load(f)
+                return final_ownership_result
+            
+            # Use Gemini AI to deduce final ownership
+            final_ownership_result = self.ocr_engine.deduce_final_ownership(
+                valid_analyses=valid_analyses,
+                target_property=target_property,
+                initial_ownership=initial_ownership
+            )
+            
+            # Save the final ownership analysis
+            final_ownership_file = grantor_output_dir / "final_ownership_analysis.json"
+            with open(final_ownership_file, 'w', encoding='utf-8') as f:
+                json.dump(final_ownership_result, f, indent=2, ensure_ascii=False)
+            
+            logger.info(f"Final ownership analysis saved to: {final_ownership_file}")
+            
+            # Log summary of results
+            if 'final_ownership' in final_ownership_result:
+                ownership_data = final_ownership_result['final_ownership']
+                try:
+                    # Handle both dict and list shapes
+                    if isinstance(ownership_data, dict):
+                        logger.info(f"Final ownership calculated for {len(ownership_data)} owners:")
+                        for owner, percentage in ownership_data.items():
+                            logger.info(f"  - {owner}: {percentage}%")
+                    elif isinstance(ownership_data, list):
+                        logger.info(f"Final ownership calculated for {len(ownership_data)} owners:")
+                        for entry in ownership_data:
+                            name = entry.get('name') or entry.get('owner') or 'Unknown'
+                            pct_raw = entry.get('final_percentage', entry.get('percentage', 0))
+                            pct = _normalize_percentage_to_number(pct_raw)
+                            logger.info(f"  - {name}: {pct}%")
+                    else:
+                        logger.info("Final ownership present but in unexpected format")
+                except Exception:
+                    # Logging shouldn't break the main flow
+                    logger.debug("Could not log final ownership details due to unexpected structure")
+            
+            return final_ownership_result
+            
+        except Exception as e:
+            logger.error(f"Error generating final ownership analysis: {e}")
+            return {
+                "error": str(e),
+                "final_ownership_percentages": {},
+                "analysis_confidence": "low"
+            }
 
     def track_multiple_properties(self, properties_data: List[Dict[str, Any]], base_output_dir: Path) -> Dict[str, Any]:
         """
@@ -1349,6 +1872,234 @@ def get_final_ownership_from_results(combined_results: Dict[str, Any], reception
     return final_ownership
 
 
+def _normalize_percentage_to_number(value: Any) -> float:
+    """
+    Normalize an input value that may be like "50%", 50, or 0.5 into a numeric percent (0-100).
+    """
+    try:
+        if value is None:
+            return 0.0
+        if isinstance(value, (int, float)):
+            # If it looks like a decimal (<=1), treat as fraction → percent
+            return float(value) * 100.0 if 0.0 <= float(value) <= 1.0 else float(value)
+        s = str(value).strip()
+        if s.endswith('%'):
+            return float(s[:-1])
+        # plain number in string
+        num = float(s)
+        return num * 100.0 if 0.0 <= num <= 1.0 else num
+    except Exception:
+        return 0.0
+
+
+def extract_ownership_from_final_ownership_analysis(results_dir: Path) -> List[Dict[str, Any]]:
+    """
+    Extract ownership records directly from final_ownership_analysis.json files, mapping fields as requested:
+    - OGL Reception Number: transaction_id
+    - Owner: name
+    - Township/Range/Section/Aliquot: from initial target property
+    - Ownership_Date: recording_date for the transaction_id
+    - Gross_Acreage: from initial data
+    - Owner's MI%: final_percentage
+    - Estimated NMA: Gross_Acreage * final_percentage
+    """
+    all_records: List[Dict[str, Any]] = []
+
+    # Try to load combined results (multiple or single properties) for property context
+    combined_results_file = results_dir / "ALL_PROPERTIES_combined_results.json"
+    if not combined_results_file.exists():
+        combined_results_file = results_dir / "combined_final_results.json"
+    combined_results: Dict[str, Any] = {}
+    if combined_results_file.exists():
+        try:
+            with open(combined_results_file, 'r', encoding='utf-8') as f:
+                combined_results = json.load(f)
+        except Exception as e:
+            logger.warning(f"Could not load combined results for property context: {e}")
+
+    # Find all final_ownership_analysis.json files under results_dir
+    analysis_files = list(results_dir.rglob("final_ownership_analysis.json"))
+    if not analysis_files:
+        return []
+
+    def _derive_property_info_from_context(file_path: Path) -> Dict[str, Any]:
+        # Defaults
+        info = {
+            "Township": "",
+            "Range": "",
+            "Section": "",
+            "aliquot": "",
+            "Gross_Acreage": 0,
+        }
+
+        # Prefer nearby final_mineral_tracking_results.json which contains initial_data
+        try:
+            grantor_dir = file_path.parent
+            grantor_results_file = grantor_dir / "final_mineral_tracking_results.json"
+            if grantor_results_file.exists():
+                with open(grantor_results_file, 'r', encoding='utf-8') as f:
+                    gr = json.load(f)
+                initial_data = gr.get("initial_data", {})
+                info.update({
+                    "Township": initial_data.get("Township", ""),
+                    "Range": initial_data.get("Range", ""),
+                    "Section": initial_data.get("Section", ""),
+                    "aliquot": initial_data.get("aliquot", ""),
+                    "Gross_Acreage": initial_data.get("Gross_Acreage", 0) or 0,
+                })
+                return info
+        except Exception as e:
+            logger.debug(f"Context read near {file_path} failed: {e}")
+
+        # Fallback: derive from combined_results by locating PROPERTY_... in path
+        try:
+            parts = list(file_path.parts)
+            prop_part = next((p for p in parts if p.startswith("PROPERTY_") and "_" in p), None)
+            reception_number = None
+            property_index = None
+            if prop_part:
+                segs = prop_part.split("_")
+                if len(segs) >= 3:
+                    property_index = segs[1]
+                    reception_number = segs[2]
+
+            if combined_results:
+                if "individual_property_results" in combined_results:
+                    # Multi-property
+                    for pr in combined_results.get("individual_property_results", {}).values():
+                        init = pr.get("initial_data", {})
+                        idx = pr.get("property_index")
+                        if ((property_index and str(idx) == str(property_index)) or not property_index) and (
+                            not reception_number or init.get("reception_number") == reception_number
+                        ):
+                            info.update({
+                                "Township": init.get("Township", ""),
+                                "Range": init.get("Range", ""),
+                                "Section": init.get("Section", ""),
+                                "aliquot": init.get("aliquot", ""),
+                                "Gross_Acreage": init.get("Gross_Acreage", 0) or 0,
+                            })
+                            return info
+                else:
+                    # Single property
+                    init = combined_results.get("initial_data", {})
+                    info.update({
+                        "Township": init.get("Township", ""),
+                        "Range": init.get("Range", ""),
+                        "Section": init.get("Section", ""),
+                        "aliquot": init.get("aliquot", ""),
+                        "Gross_Acreage": init.get("Gross_Acreage", 0) or 0,
+                    })
+                    return info
+        except Exception as e:
+            logger.debug(f"Combined results lookup failed for {file_path}: {e}")
+
+        return info
+
+    for analysis_path in analysis_files:
+        try:
+            with open(analysis_path, 'r', encoding='utf-8') as f:
+                analysis_data = json.load(f)
+        except Exception as e:
+            logger.warning(f"Skipping unreadable {analysis_path}: {e}")
+            continue
+
+        property_info = _derive_property_info_from_context(analysis_path)
+
+        # Map transaction_id to recording_date from ownership_changes
+        tx_to_date: Dict[str, str] = {}
+        for ch in analysis_data.get("ownership_changes", []) or []:
+            tid = str(ch.get("transaction_id", ""))
+            if tid:
+                tx_to_date[tid] = ch.get("recording_date", "")
+
+        # Build records from final_ownership
+        for owner in analysis_data.get("final_ownership", []) or []:
+            name = owner.get("name", "")
+            transaction_id = str(owner.get("transaction_id", ""))
+            final_percentage_raw = owner.get("final_percentage", 0)
+            final_pct = _normalize_percentage_to_number(final_percentage_raw)
+            gross_acreage = property_info.get("Gross_Acreage", 0) or 0
+            est_nma = (gross_acreage or 0) * (final_pct / 100.0)
+
+            record = {
+                "OGL Reception Number": transaction_id,
+                "Owner": name,
+                "Township": property_info.get("Township", ""),
+                "Range": property_info.get("Range", ""),
+                "Section": property_info.get("Section", ""),
+                "Aliquot": property_info.get("aliquot", ""),
+                "Ownership_Date": tx_to_date.get(transaction_id, ""),
+                "Gross_Acreage": gross_acreage,
+                "Owner's MI%": f"{final_pct:.2f}%",
+                "Estimated NMA": round(est_nma, 2),
+            }
+
+            all_records.append(record)
+
+    logger.info(f"Extracted {len(all_records)} ownership records from final_ownership_analysis.json files")
+    return all_records
+
+
+def extract_fallback_initial_records(results_dir: Path) -> List[Dict[str, Any]]:
+    """
+    Fallback when no final_ownership_analysis.json records are found:
+    Build records from initial grantor data per grantor using final_mineral_tracking_results.json.
+    Fields:
+    - OGL Reception Number: initial_data.reception_number
+    - Owner: initial_grantor
+    - Township/Range/Section/Aliquot: from initial_data
+    - Ownership_Date: initial_data.Document_Date
+    - Gross_Acreage: initial_data.Gross_Acreage
+    - Owner's MI%: initial_data.Owners_MI (normalized to percent)
+    - Estimated NMA: Gross_Acreage * Owners_MI
+    """
+    records: List[Dict[str, Any]] = []
+    result_files = list(results_dir.rglob("final_mineral_tracking_results.json"))
+    if not result_files:
+        return records
+
+    for rf in result_files:
+        try:
+            with open(rf, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except Exception as e:
+            logger.warning(f"Skipping unreadable fallback source {rf}: {e}")
+            continue
+
+        initial_grantor = data.get("initial_grantor", "")
+        initial_data = data.get("initial_data", {})
+
+        reception = initial_data.get("reception_number", "")
+        township = initial_data.get("Township", "")
+        range_val = initial_data.get("Range", "")
+        section = initial_data.get("Section", "")
+        aliquot = initial_data.get("aliquot", "")
+        gross_acreage = initial_data.get("Gross_Acreage", 0) or 0
+        ownership_date = initial_data.get("Document_Date", "")
+        owners_mi_raw = initial_data.get("Owners_MI", 100.0)
+        owners_mi_pct = _normalize_percentage_to_number(owners_mi_raw)
+        est_nma = gross_acreage * (owners_mi_pct / 100.0)
+
+        record = {
+            "OGL Reception Number": str(reception),
+            "Owner": initial_grantor,
+            "Township": township,
+            "Range": range_val,
+            "Section": section,
+            "Aliquot": aliquot,
+            "Ownership_Date": ownership_date,
+            "Gross_Acreage": gross_acreage,
+            "Owner's MI%": f"{owners_mi_pct:.2f}%",
+            "Estimated NMA": round(est_nma, 2),
+        }
+
+        records.append(record)
+
+    logger.info(f"Fallback: Extracted {len(records)} initial records from final_mineral_tracking_results.json files")
+    return records
+
+
 def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]]:
     """
     Extract all ownership data from chain_of_title.csv files in results directory.
@@ -1386,27 +2137,42 @@ def extract_ownership_from_chain_files(results_dir: Path) -> List[Dict[str, Any]
     for chain_file in chain_files:
         logger.info(f"Processing chain file: {chain_file}")
         
-        # Extract property info from path
-        # Path format: results_dir/PROPERTY_X_RECEPTION/GRANTOR_X_NAME/chain_of_title.csv
+        # Extract property info from path - handle both formats
         path_parts = chain_file.parts
         property_part = None
+        property_index = None
+        reception_number = None
+        
+        # Try to find PROPERTY_ format first (multiple properties)
         for part in path_parts:
             if part.startswith("PROPERTY_") and "_" in part:
                 property_part = part
                 break
         
-        if not property_part:
-            logger.warning(f"Could not extract property info from path: {chain_file}")
-            continue
+        if property_part:
+            # Multiple properties format: PROPERTY_X_RECEPTION/GRANTOR_X_NAME/chain_of_title.csv
+            parts = property_part.split("_")
+            if len(parts) >= 3:
+                property_index = parts[1]  # Extract property index (1, 2, etc.)
+                reception_number = parts[2]
+            else:
+                logger.warning(f"Could not extract property info from: {property_part}")
+                continue
+        else:
+            # Single property format: GRANTOR_X_NAME/chain_of_title.csv
+            # Get property info from combined results
+            if combined_results and "initial_data" in combined_results:
+                initial_data = combined_results.get("initial_data", {})
+                reception_number = initial_data.get("reception_number")
+                property_index = "1"  # Default to 1 for single property
+                logger.info(f"Single property format detected. Reception number: {reception_number}")
+            else:
+                logger.warning(f"Could not extract property info from path and no combined results found: {chain_file}")
+                continue
         
-        # Extract property index and reception number
-        parts = property_part.split("_")
-        if len(parts) < 3:
-            logger.warning(f"Could not extract property info from: {property_part}")
+        if not reception_number:
+            logger.warning(f"Could not determine reception number for: {chain_file}")
             continue
-        
-        property_index = parts[1]  # Extract property index (1, 2, etc.)
-        reception_number = parts[2]
         
         # Get property info from combined results
         property_info = {
@@ -1543,8 +2309,15 @@ def export_final_ownership_csv(results_dir: Path, csv_output_path: str):
     """
     logger.info(f"Exporting final ownership to CSV: {csv_output_path}")
     
-    # Extract ownership data from chain files
-    ownership_records = extract_ownership_from_chain_files(results_dir)
+    # Try final_ownership_analysis.json first
+    ownership_records = extract_ownership_from_final_ownership_analysis(results_dir)
+    if not ownership_records:
+        # Fallback to initial data grantors (NOT chain_of_title)
+        logger.info("No final_ownership_analysis.json records found. Using initial grantor data as fallback.")
+        ownership_records = extract_fallback_initial_records(results_dir)
+        if not ownership_records:
+            logger.warning("No fallback initial records found. Final ownership CSV will not be generated.")
+            return
     
     if not ownership_records:
         logger.warning("No ownership records found to export")
@@ -1602,6 +2375,9 @@ def main():
     parser.add_argument('--export-csv', help='Export final ownership to CSV file after tracking completes (e.g., final_ownership.csv)')
     parser.add_argument('--api-key', help='Google AI API key (or set GOOGLE_AI_API_KEY env var)')
     parser.add_argument('--jsessionid', help='Weld County session ID (or set WELD_JSESSIONID env var)')
+    parser.add_argument('--regenerate-only', action='store_true', 
+                       help='Only regenerate final outputs using existing PDFs and analysis files. '
+                            'Skip downloading new PDFs or running AI analysis if files already exist.')
     
     args = parser.parse_args()
     
@@ -1609,8 +2385,14 @@ def main():
         # Load initial data (handles both CSV and JSON formats)
         properties_data = load_initial_data(Path(args.input_file))
         
-        # Create tracker
-        tracker = MineralInterestTracker(args.api_key, args.jsessionid)
+        # Create tracker with regenerate flag
+        tracker = MineralInterestTracker(args.api_key, args.jsessionid, args.regenerate_only)
+        
+        if args.regenerate_only:
+            print(f"\n🔄 REGENERATE MODE: Using existing files to regenerate final outputs")
+            print(f"   - Will skip downloading if PDFs exist")
+            print(f"   - Will skip AI analysis if analysis JSONs exist")
+            print(f"   - Will regenerate all final outputs (chain of title, results, CSV)")
         
         if len(properties_data) == 1:
             # Single property - use original method for backward compatibility
@@ -1627,7 +2409,7 @@ def main():
             print(f"Initial grantor(s) from reception {properties_data[0].get('reception_number')}: {', '.join(initial_grantors)}")
             print(f"Input file: {args.input_file}")
             
-            print(f"Total grantors processed: {results['total_generations']}")
+            print(f"Total grantors processed: {results['total_grantors_processed']}")
             
             # Print summary for each grantor
             print(f"\nINDIVIDUAL GRANTOR RESULTS:")
