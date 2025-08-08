@@ -1357,6 +1357,8 @@ INITIAL OWNERSHIP: {initial_ownership}% (assumed starting ownership)
 CHRONOLOGICAL TRANSACTION CHAIN:
 {analyses_text}
 
+END OF CHRONOLOGICAL TRANSACTION CHAIN
+
 ANALYSIS INSTRUCTIONS:
 1. Process each transaction in chronological order (already sorted by recording date)
 2. For each transaction that matches the target property:
@@ -1364,13 +1366,12 @@ ANALYSIS INSTRUCTIONS:
    - Account for any reservations by the grantor
    - Handle multiple grantees and their respective percentages
    - Consider special conditions  or limitations
-3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and the ownership changes
+3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and help analyze the ownership changes
 4. Calculate the cumulative effect of all transactions
 5. Determine the final ownership percentages for all current owners
 6. Validate calculations (total should equal initial ownership unless there are errors)
 
 CALCULATION RULES:
-- Start with initial ownership of {initial_ownership}%
 - For each valid conveyance:
   * Reduce grantor's ownership by interest_conveyed
   * Add interest_received to each grantee
@@ -1449,6 +1450,10 @@ CRITICAL CALCULATION REQUIREMENTS:
                 response_mime_type="application/json",
             )
             
+            #save the contents to a file
+            with open("contents.txt", "w") as f:
+                f.write(str(contents))
+            
             response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro")
             
             # Log token usage
@@ -1496,6 +1501,257 @@ CRITICAL CALCULATION REQUIREMENTS:
             logger.error(f"Unexpected error in deduce_final_ownership: {str(e)}")
             raise GeminiOCRError(f"Failed to deduce final ownership: {str(e)}", error_info["error_type"], e)
 
+    def deduce_final_ownership_csv(self, valid_analyses: list, target_property: Dict[str, Any], initial_ownership: float = 100.0) -> Dict[str, Any]:
+            """
+            Deduce final ownership from chronologically sorted valid analysis JSON files.
+            
+            Args:
+                valid_analyses: List of valid analysis dictionaries sorted chronologically
+                target_property: Dictionary with target property information
+                initial_ownership: Initial ownership percentage (default: 100.0%)
+                
+            Returns:
+                Dictionary containing final ownership analysis and calculations
+            """
+            try:
+                # Format the analysis data for the AI prompt
+                analyses_text = ""
+                for i, analysis in enumerate(valid_analyses, 1):
+                    recording_date_full = analysis.get('recording_date_full', None) or analysis.get('recording_date', '')
+                    analyses_text += f"\n=== TRANSACTION id {analysis.get('instrument_number', i)} ===\n"
+                    analyses_text += f"Recording Date: {recording_date_full}\n"
+                    analyses_text += f"Document Date: {analysis.get('document_date', 'N/A')}\n"
+                    analyses_text += f"Document Type: {analysis.get('document_type', 'N/A')}\n"
+                    analyses_text += f"Property Match: {analysis.get('property_match', False)}\n"
+                    analyses_text += f"Conveys Interest: {analysis.get('conveys_interest', False)}\n"
+                    
+                    grantor = analysis.get('grantor', {})
+                    analyses_text += f"\nGrantor: {grantor.get('name', 'N/A')}\n"
+                    analyses_text += f"Interest Conveyed: {grantor.get('interest_conveyed', '0')}%\n"
+                    analyses_text += f"Interest Reserved: {grantor.get('interest_reserved', '0')}%\n"
+                    
+                    grantees = analysis.get('grantees', [])
+                    analyses_text += f"\nGrantees:\n"
+                    for grantee in grantees:
+                        analyses_text += f"  - {grantee.get('name', 'N/A')}: {grantee.get('interest_received', '0')}%\n"
+                    
+                    conveyance_analysis = analysis.get('conveyance_analysis', {})
+                    analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n"
+                    analyses_text += f"\nTotal Interest Conveyed: {conveyance_analysis.get('total_interest_conveyed', '0')}%\n"
+                    analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n"
+                    analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n"
+                    analyses_text += f"Conveyance Language: {conveyance_analysis.get('conveyance_language', 'N/A')}\n"
+                
+                target_township = target_property.get('Township', 'N/A')
+                target_range = target_property.get('Range', 'N/A')
+                target_section = target_property.get('Section', 'N/A')
+                target_aliquot = target_property.get('aliquot', 'N/A')
+                
+                contents = [
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_text(text=f"""Analyze the complete chain of title for a mineral property , Track the ownership changes and calculate the final ownership percentages.
+
+    TARGET PROPERTY:
+    - Township: {target_township}
+    - Range: {target_range}
+    - Section: {target_section}
+    - Aliquot: {target_aliquot}
+
+    INITIAL OWNERSHIP: {initial_ownership}% (assumed starting ownership)
+
+    CHRONOLOGICAL TRANSACTION CHAIN:
+    {analyses_text}
+
+    END OF CHRONOLOGICAL TRANSACTION CHAIN
+
+    ANALYSIS INSTRUCTIONS:
+    1. Process each transaction in chronological order (already sorted by recording date)
+    2. For each transaction that matches the target property:
+        - Track how ownership changes from grantor to grantees
+        - Account for any reservations by the grantor
+        - Handle multiple grantees and their respective percentages
+        - Consider special conditions  or limitations
+    3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and help analyze the ownership changes
+    4. Calculate the cumulative effect of all transactions
+    5. Track the ownership changes in the Chain of Title
+    6. Determine the final ownership percentages for all current owners
+    7. Validate calculations (total should equal initial ownership unless there are errors)
+
+    CALCULATION RULES:
+    - For each valid conveyance:
+        * Reduce grantor's ownership by interest_conveyed
+        * Add interest_received to each grantee
+        * Account for any interest_reserved by grantor
+    - Track ownership changes through the entire chain
+    - Handle complex scenarios like partial interests, joint ownership, etc.
+
+
+    IMPORTANT CONSIDERATIONS:
+    - Only process transactions where property_match = true
+    - note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction" as supplementary source
+    - Pay attention to reservation language that might affect calculations
+    - Handle cases where : 
+        * the same person appears as both grantor and grantee in different transactions
+        * grantee or grantor is join as tenants in common / joint tenants
+    - Account for fractional interests and ensure percentages are accurate
+    - Label the unknown owners as "Unknown Owner"
+    - Note any discrepancies or calculation errors
+
+    Output Format:
+    {{
+        "chain_of_title": [
+            // initial Chain of Title
+            {{
+                "grantor": "<Grantor>",
+                "grantee": "<should be empty>",
+                "Rec. No.": "<Transaction id>",
+                "MI Grantor": "<percentage of ownership of the grantor(initial ownership)>",
+                "recording_date": "<Recording Date of transaction>",
+                "MI Grantee": "<should be empty>",
+            }},
+            // ownership changes in the Chain of Title
+            {{
+                "grantor": "<Grantor>",
+                "grantee": "<Grantee1>",
+                "Rec. No.": "<Transaction id>",
+                "recording_date": "<Recording Date of transaction>",
+                "MI Grantor": "<percentage of ownership of the grantor reserved>",
+                "MI Grantee": "<percentage of ownership of the grantee received>",
+            }},
+            #...if there are more, add them here
+        ]
+        "final_ownership": [
+            {{
+                "name": "<owner_name>",
+                "final_percentage": "<final_percentage>",
+                "recording_date": "<Recording Date of transaction>",
+                "Rec. No.": "<Transaction id>",
+            }}
+            #...if there are more owners, add them here
+        ].
+        "analysis_confidence": "high/medium/low",
+        "analysis_notes": "<detailed explanation of the ownership tracking and calculation process>"
+    }}
+
+    Example Output:
+    {{
+        "chain_of_title": [
+            {{
+                "grantor": "WILLIAM HEISER",
+                "grantee": "",
+                "Rec. No.": "1650511",
+                "recording_date": "09/26/1974",
+                "MI Grantor": "100",
+                "MI Grantee": "",
+            }},
+            {{
+                "grantor": "WILLIAM HEISER",
+                "grantee": "BOYLE KATHY HEISER",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+                "MI Grantor": "87.50",
+                "MI Grantee": "12.50",
+            }},
+            {{
+                "grantor": "WILLIAM HEISER",
+                "grantee": "HEISER MARC WILLIAM",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+                "MI Grantor": "0",
+                "MI Grantee": "87.50",
+            }}
+            #...if there are more, add them here
+        ]
+        "final_ownership": [
+            {{
+                "name": "HEISER MARC WILLIAM",
+                "final_percentage": "87.50",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+            }},
+            {{
+                "name": "BOYLE KATHY HEISER",
+                "final_percentage": "12.50",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+            }},
+        ],
+        "analysis_confidence": "high",
+        "analysis_notes": "the ownership changes are straightforward, and the ownership percentages are calculated correctly, with some note on transaction 1650512,,,,"
+    }}
+
+    CHAIN OF TITLE RULES:
+    - if multpile grantees found in the same valid transaction, put separate object for each grantee UNLESS grantees join as tenants in common / joint tenants
+    - Ensure MI Grantor and MI Grantee calculated correctly
+
+
+    CRITICAL CALCULATION REQUIREMENTS:
+    1. Process transactions in exact chronological order
+    2. Ensure mathematical accuracy in all percentage calculations
+    3. Account for all ownership transfers and reservations
+    4. Validate that total ownership percentages equal the initial amount
+    5. Handle edge cases like self-conveyances, partial interests, and complex ownership structures
+    6. Provide clear documentation of how final percentages were derived"""),
+                        ],
+                    ),
+                ]
+                
+                generate_content_config = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                )
+                
+                #save the contents to a file
+                with open("contents.txt", "w") as f:
+                    f.write(str(contents))
+                
+                response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro")
+                
+                # Log token usage
+                token_usage = {}
+                if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                    input_tokens = response.usage_metadata.prompt_token_count
+                    output_tokens = response.usage_metadata.candidates_token_count
+                    total_tokens = response.usage_metadata.total_token_count
+                    token_usage = {
+                        "input_tokens": input_tokens,
+                        "output_tokens": output_tokens,
+                        "total_tokens": total_tokens
+                    }
+                    logger.info(f"Final ownership analysis token usage - Input: {input_tokens}, Output: {output_tokens}, Total: {total_tokens}")
+                
+                # Parse JSON response
+                try:
+                    result = self._parse_json_response(response.text)
+                    result["token_usage"] = token_usage
+                    logger.info("Successfully deduced final ownership using Gemini AI")
+                    return result
+                except json.JSONDecodeError as json_error:
+                    logger.error(f"JSON parsing error in final ownership analysis: {json_error}")
+                    logger.error(f"Attempting to repair JSON...")
+                    try:
+                        result = json_repair.loads(response.text)
+                        result["token_usage"] = token_usage
+                        logger.info("Successfully parsed final ownership JSON after repair")
+                        return result
+                    except Exception as repair_error:
+                        logger.error(f"Final ownership JSON repair failed: {repair_error}")
+                        # Return fallback structure
+                        return {
+                            "error": "JSON parsing failed",
+                            "raw_response": response.text,
+                            "final_ownership_percentages": {},
+                            "analysis_confidence": "low",
+                            "token_usage": token_usage
+                        }
+                
+            except GeminiOCRError:
+                raise  # Re-raise our custom errors
+            except Exception as e:
+                error_info = self._handle_api_error(e, "deduce_final_ownership")
+                logger.error(f"Unexpected error in deduce_final_ownership: {str(e)}")
+                raise GeminiOCRError(f"Failed to deduce final ownership: {str(e)}", error_info["error_type"], e)
 
 def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0) -> GeminiOCREngine:
     """

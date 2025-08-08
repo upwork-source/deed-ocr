@@ -671,131 +671,196 @@ class MineralInterestTracker:
             logger.error(f"Error reading final ownership analysis: {e}")
             return self.export_chain_of_title_original(output_dir)
         
-        ownership_changes = ownership_analysis.get('ownership_changes', [])
-        if not ownership_changes:
-            logger.warning("No ownership changes found in final analysis")
-            return self.export_chain_of_title_original(output_dir)
-        
-        # Get target property info from the tracker's initial data
-        # We'll need to pass this or get it from elsewhere
-        target_property = getattr(self, 'current_target_property', {})
-        
-        chain_data = []
-        
-        # Get initial reception number from the tracker if available
-        initial_reception_number = getattr(self, 'initial_reception_number', '')
-        
-        # Add initial entry if we have target property info
-        if target_property:
-            initial_grantor = ownership_changes[0].get('grantor', '') if ownership_changes else ''
-            if initial_grantor:
-                chain_data.append({
-                    'Grantor': initial_grantor,
-                    'Rec. No.': initial_reception_number,
-                    'Grantee': '',
-                    'Type of Instrument': '',
-                    'Township': target_property.get('Township', ''),
-                    'Range': target_property.get('Range', ''),
-                    'Section': target_property.get('Section', ''),
-                    'Aliquot': target_property.get('aliquot', ''),
-                    'MI Grantee': '',
-                    'MI Grantor': '100.00%',
-                    'LLM Notes': '',
-                    'Instrument Date': '',
-                    'Recording Date': ''
-                })
-        
+        # Prefer the new format if available
+        chain_entries = ownership_analysis.get('chain_of_title', [])
+        if chain_entries:
+            # Build rows directly from provided chain_of_title
+            target_property = getattr(self, 'current_target_property', {})
 
-        # Process each ownership change
-        for change in ownership_changes:
-            transaction_id = change.get('transaction_id', '')
-            recording_date = change.get('recording_date', '')
-            grantor = change.get('grantor', '')
-            grantees = change.get('grantees', [])
-            ownership_before = change.get('ownership_before', {})
-            ownership_after = change.get('ownership_after', {})
-            
-            # Get analysis notes for this transaction
-            analysis_notes = self.get_analysis_notes_for_transaction(output_dir, transaction_id)
-            # Also attempt to get instrument/document date and doc type from saved analysis JSON
-            instrument_date = ''
-            doc_type = ''
-            try:
-                for analysis_file in output_dir.rglob(f"**/*{transaction_id}_analysis.json"):
-                    with open(analysis_file, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                    instrument_date = data.get('document_date', '') or instrument_date
-                    # Prefer document_subtype when available
-                    doc_type = data.get('document_subtype') or data.get('document_type') or doc_type
-                    if instrument_date and doc_type:
-                        break
-            except Exception:
-                pass
-            
-            # Get grantor's percentage from ownership_before
-            # The grantor name might not exactly match the keys in ownership_before
-            grantor_mi_before = 0.0
-            g_norm = grantor
-            # First pass: exact key (case-insensitive)
-            for owner_name, percentage in ownership_before.items():
-                if str(owner_name).strip().lower() == str(grantor).strip().lower():
-                    grantor_mi_before = percentage
-                    break
-            # Second pass: loose normalized containment match
-            if grantor_mi_before == 0.0 and g_norm:
-                for owner_name, percentage in ownership_before.items():
-                    o_norm = grantor
-                    if not o_norm:
-                        continue
-                    if g_norm in o_norm or o_norm in g_norm:
-                        grantor_mi_before = percentage
-                        break
-            if grantor_mi_before == 0.0:
-                # If no match found, use the first (and likely only) entry
-                grantor_mi_before = list(ownership_before.values())[0] if ownership_before else 0.0
-            
-            # Create entries for each grantee, but only if they actually receive ownership
-            for grantee in grantees:
-                # Skip grantees not found in ownership_after (they didn't actually receive ownership)
-                if grantee not in ownership_after:
-                    logger.debug(f"Skipping grantee {grantee} - not found in ownership_after for transaction {transaction_id}")
-                    continue
-
-                grantee_mi_after = ownership_after.get(grantee, 0.0)
-                grantee_mi_before = ownership_before.get(grantee, 0.0)
-
-                # Skip if no positive ownership after the transaction
-                if grantee_mi_after is None or grantee_mi_after <= 0:
-                    logger.debug(f"Skipping grantee {grantee} - non-positive ownership_after ({grantee_mi_after}) for transaction {transaction_id}")
-                    continue
-
-                # Skip if the grantee's ownership did not increase compared to before
+            def _resolve_doc_meta(rec_no: str) -> Tuple[str, str, str]:
+                """Resolve (instrument_date, document_type, recording_date) from analysis JSON by Rec. No."""
+                instrument_date_local = ''
+                doc_type_local = ''
+                recording_date_local = ''
                 try:
-                    if float(grantee_mi_after) <= float(grantee_mi_before):
-                        logger.debug(
-                            f"Skipping grantee {grantee} - ownership did not increase (before: {grantee_mi_before}, after: {grantee_mi_after}) for transaction {transaction_id}"
+                    for analysis_file in output_dir.rglob(f"**/*{rec_no}_analysis.json"):
+                        with open(analysis_file, 'r', encoding='utf-8') as f:
+                            data = json.load(f)
+                        instrument_date_local = data.get('document_date', '') or instrument_date_local
+                        doc_type_local = data.get('document_subtype') or data.get('document_type') or doc_type_local
+                        recording_date_local = (
+                            data.get('recording_date_full')
+                            or data.get('recording_date')
+                            or recording_date_local
                         )
-                        continue
+                        if instrument_date_local and doc_type_local and recording_date_local:
+                            break
                 except Exception:
-                    # If conversion fails, proceed conservatively (include)
                     pass
+                return instrument_date_local, doc_type_local, recording_date_local
 
-                recording_date_only = recording_date.split(' ')[0] if isinstance(recording_date, str) and ' ' in recording_date else recording_date
+            chain_data: List[Dict[str, Any]] = []
+            default_notes = ownership_analysis.get('analysis_notes', '')
+
+            for entry in chain_entries:
+                grantor = entry.get('grantor', '')
+                grantee = entry.get('grantee', '')
+                rec_no = entry.get('Rec. No.', '')
+                mi_grantee_raw = entry.get('MI Grantee', '')
+                mi_grantor_raw = entry.get('MI Grantor', '')
+
+                # Normalize MI values and add % sign
+                try:
+                    mi_grantee_pct = float(str(mi_grantee_raw)) if mi_grantee_raw not in (None, '') else 0.0
+                except Exception:
+                    mi_grantee_pct = _normalize_percentage_to_number(mi_grantee_raw)
+                try:
+                    mi_grantor_pct = float(str(mi_grantor_raw)) if mi_grantor_raw not in (None, '') else 0.0
+                except Exception:
+                    mi_grantor_pct = _normalize_percentage_to_number(mi_grantor_raw)
+
+                instrument_date, doc_type, recording_date = _resolve_doc_meta(rec_no) if rec_no else ('', '', '')
+
                 chain_data.append({
                     'Grantor': grantor,
-                    'Rec. No.': transaction_id,
-                    'Type of Instrument': doc_type,
+                    'Rec. No.': rec_no,
                     'Grantee': grantee,
+                    'Type of Instrument': doc_type,
                     'Township': target_property.get('Township', ''),
                     'Range': target_property.get('Range', ''),
                     'Section': target_property.get('Section', ''),
                     'Aliquot': target_property.get('aliquot', ''),
-                    'MI Grantee': f"{grantee_mi_after:.2f}%",
-                    'MI Grantor': f"{grantor_mi_before:.2f}%" if grantor_mi_before > 0 else "",
-                    'LLM Notes': analysis_notes,
+                    'MI Grantee': f"{mi_grantee_pct:.2f}%" if mi_grantee_pct > 0 else '',
+                    'MI Grantor': f"{mi_grantor_pct:.2f}%" if mi_grantor_pct > 0 else '',
+                    'LLM Notes': default_notes,
                     'Instrument Date': instrument_date,
-                    'Recording Date': recording_date_only
+                    'Recording Date': recording_date
                 })
+        else:
+            # Legacy format fallback (ownership_changes)
+            ownership_changes = ownership_analysis.get('ownership_changes', [])
+            if not ownership_changes:
+                logger.warning("No chain_of_title or ownership_changes found in final analysis")
+                return self.export_chain_of_title_original(output_dir)
+
+            # Get target property info from the tracker's initial data
+            target_property = getattr(self, 'current_target_property', {})
+
+            chain_data = []
+
+            # Get initial reception number from the tracker if available
+            initial_reception_number = getattr(self, 'initial_reception_number', '')
+
+            # Add initial entry if we have target property info
+            if target_property:
+                initial_grantor = ownership_changes[0].get('grantor', '') if ownership_changes else ''
+                if initial_grantor:
+                    chain_data.append({
+                        'Grantor': initial_grantor,
+                        'Rec. No.': initial_reception_number,
+                        'Grantee': '',
+                        'Type of Instrument': '',
+                        'Township': target_property.get('Township', ''),
+                        'Range': target_property.get('Range', ''),
+                        'Section': target_property.get('Section', ''),
+                        'Aliquot': target_property.get('aliquot', ''),
+                        'MI Grantee': '',
+                        'MI Grantor': '100.00%',
+                        'LLM Notes': '',
+                        'Instrument Date': '',
+                        'Recording Date': ''
+                    })
+
+            # Process each ownership change
+            for change in ownership_changes:
+                transaction_id = change.get('transaction_id', '')
+                recording_date = change.get('recording_date', '')
+                grantor = change.get('grantor', '')
+                grantees = change.get('grantees', [])
+                ownership_before = change.get('ownership_before', {})
+                ownership_after = change.get('ownership_after', {})
+
+                # Get analysis notes for this transaction
+                analysis_notes = self.get_analysis_notes_for_transaction(output_dir, transaction_id)
+                # Also attempt to get instrument/document date and doc type from saved analysis JSON
+                instrument_date = ''
+                doc_type = ''
+                try:
+                    for analysis_file in output_dir.rglob(f"**/*{transaction_id}_analysis.json"):
+                        with open(analysis_file, 'r', encoding='utf-8') as f:
+                            data = json.load(f)
+                        instrument_date = data.get('document_date', '') or instrument_date
+                        # Prefer document_subtype when available
+                        doc_type = data.get('document_subtype') or data.get('document_type') or doc_type
+                        if instrument_date and doc_type:
+                            break
+                except Exception:
+                    pass
+
+                # Get grantor's percentage from ownership_before
+                # The grantor name might not exactly match the keys in ownership_before
+                grantor_mi_before = 0.0
+                g_norm = grantor
+                # First pass: exact key (case-insensitive)
+                for owner_name, percentage in ownership_before.items():
+                    if str(owner_name).strip().lower() == str(grantor).strip().lower():
+                        grantor_mi_before = percentage
+                        break
+                # Second pass: loose normalized containment match
+                if grantor_mi_before == 0.0 and g_norm:
+                    for owner_name, percentage in ownership_before.items():
+                        o_norm = grantor
+                        if not o_norm:
+                            continue
+                        if g_norm in o_norm or o_norm in g_norm:
+                            grantor_mi_before = percentage
+                            break
+                if grantor_mi_before == 0.0:
+                    # If no match found, use the first (and likely only) entry
+                    grantor_mi_before = list(ownership_before.values())[0] if ownership_before else 0.0
+
+                # Create entries for each grantee, but only if they actually receive ownership
+                for grantee in grantees:
+                    # Skip grantees not found in ownership_after (they didn't actually receive ownership)
+                    if grantee not in ownership_after:
+                        logger.debug(f"Skipping grantee {grantee} - not found in ownership_after for transaction {transaction_id}")
+                        continue
+
+                    grantee_mi_after = ownership_after.get(grantee, 0.0)
+                    grantee_mi_before = ownership_before.get(grantee, 0.0)
+
+                    # Skip if no positive ownership after the transaction
+                    if grantee_mi_after is None or grantee_mi_after <= 0:
+                        logger.debug(f"Skipping grantee {grantee} - non-positive ownership_after ({grantee_mi_after}) for transaction {transaction_id}")
+                        continue
+
+                    # Skip if the grantee's ownership did not increase compared to before
+                    try:
+                        if float(grantee_mi_after) <= float(grantee_mi_before):
+                            logger.debug(
+                                f"Skipping grantee {grantee} - ownership did not increase (before: {grantee_mi_before}, after: {grantee_mi_after}) for transaction {transaction_id}"
+                            )
+                            continue
+                    except Exception:
+                        # If conversion fails, proceed conservatively (include)
+                        pass
+
+                    recording_date_only = recording_date.split(' ')[0] if isinstance(recording_date, str) and ' ' in recording_date else recording_date
+                    chain_data.append({
+                        'Grantor': grantor,
+                        'Rec. No.': transaction_id,
+                        'Type of Instrument': doc_type,
+                        'Grantee': grantee,
+                        'Township': target_property.get('Township', ''),
+                        'Range': target_property.get('Range', ''),
+                        'Section': target_property.get('Section', ''),
+                        'Aliquot': target_property.get('aliquot', ''),
+                        'MI Grantee': f"{grantee_mi_after:.2f}%",
+                        'MI Grantor': f"{grantor_mi_before:.2f}%" if grantor_mi_before > 0 else "",
+                        'LLM Notes': analysis_notes,
+                        'Instrument Date': instrument_date,
+                        'Recording Date': recording_date_only
+                    })
         
         # Create DataFrame and sort by recording date
         df = pd.DataFrame(chain_data)
@@ -1521,6 +1586,16 @@ class MineralInterestTracker:
             
             logger.info(f"Processing {len(valid_analyses)} valid conveyances for final ownership analysis")
             
+            # final_ownership_result_2 = self.ocr_engine.deduce_final_ownership_csv(
+            #     valid_analyses=valid_analyses,
+            #     target_property=target_property,
+            #     initial_ownership=initial_ownership
+            # )
+            
+            # final_ownership_file_2 = grantor_output_dir / "final_ownership_analysis_csv.json"
+            # with open(final_ownership_file_2, 'w', encoding='utf-8') as f:
+            #     json.dump(final_ownership_result_2, f, indent=2, ensure_ascii=False)
+            
             #check if there is a final_ownership_analysis.json file in the grantor_output_dir
             final_ownership_file = grantor_output_dir / "final_ownership_analysis.json"
             if final_ownership_file.exists():
@@ -1531,16 +1606,18 @@ class MineralInterestTracker:
                 return final_ownership_result
             
             # Use Gemini AI to deduce final ownership
-            final_ownership_result = self.ocr_engine.deduce_final_ownership(
+            final_ownership_result = self.ocr_engine.deduce_final_ownership_csv(
                 valid_analyses=valid_analyses,
                 target_property=target_property,
                 initial_ownership=initial_ownership
             )
             
+            
             # Save the final ownership analysis
             final_ownership_file = grantor_output_dir / "final_ownership_analysis.json"
             with open(final_ownership_file, 'w', encoding='utf-8') as f:
                 json.dump(final_ownership_result, f, indent=2, ensure_ascii=False)
+            
             
             logger.info(f"Final ownership analysis saved to: {final_ownership_file}")
             
@@ -1996,6 +2073,34 @@ def extract_ownership_from_final_ownership_analysis(results_dir: Path) -> List[D
 
         return info
 
+    def _lookup_recording_date_for_rec(base_dir: Path, near_path: Path, rec_no: str) -> str:
+        """Find recording date for a given reception number by scanning *_analysis.json files nearby first, then globally."""
+        if not rec_no:
+            return ""
+        # Prefer searching close to the analysis file for performance
+        try:
+            for analysis_file in near_path.parent.rglob(f"**/*{rec_no}_analysis.json"):
+                try:
+                    with open(analysis_file, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                    return data.get('recording_date_full') or data.get('recording_date') or ""
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        # Fallback to global search within results_dir
+        try:
+            for analysis_file in base_dir.rglob(f"**/*{rec_no}_analysis.json"):
+                try:
+                    with open(analysis_file, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                    return data.get('recording_date_full') or data.get('recording_date') or ""
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return ""
+
     for analysis_path in analysis_files:
         try:
             with open(analysis_path, 'r', encoding='utf-8') as f:
@@ -2006,30 +2111,38 @@ def extract_ownership_from_final_ownership_analysis(results_dir: Path) -> List[D
 
         property_info = _derive_property_info_from_context(analysis_path)
 
-        # Map transaction_id to recording_date from ownership_changes
-        tx_to_date: Dict[str, str] = {}
-        for ch in analysis_data.get("ownership_changes", []) or []:
-            tid = str(ch.get("transaction_id", ""))
-            if tid:
-                tx_to_date[tid] = ch.get("recording_date", "")
+        # Build a quick index Rec. No. -> recording_date using chain_of_title (if present) or by scanning analysis JSONs
+        rec_to_date: Dict[str, str] = {}
+        chain = analysis_data.get("chain_of_title", []) or []
+        for ch in chain:
+            rec_no = str(ch.get("Rec. No.", ""))
+            if not rec_no or rec_no in rec_to_date:
+                continue
+            # Try to resolve date by locating the corresponding analysis json
+            resolved_date = _lookup_recording_date_for_rec(results_dir, analysis_path, rec_no)
+            rec_to_date[rec_no] = resolved_date
 
         # Build records from final_ownership
         for owner in analysis_data.get("final_ownership", []) or []:
             name = owner.get("name", "")
-            transaction_id = str(owner.get("transaction_id", ""))
+            # New format may provide 'Rec. No.' instead of 'transaction_id'
+            rec_no = str(owner.get("Rec. No.", "") or owner.get("transaction_id", ""))
             final_percentage_raw = owner.get("final_percentage", 0)
             final_pct = _normalize_percentage_to_number(final_percentage_raw)
             gross_acreage = property_info.get("Gross_Acreage", 0) or 0
             est_nma = (gross_acreage or 0) * (final_pct / 100.0)
+            ownership_date = rec_to_date.get(rec_no) if rec_no else ""
+            if not ownership_date and rec_no:
+                ownership_date = _lookup_recording_date_for_rec(results_dir, analysis_path, rec_no)
 
             record = {
-                "OGL Reception Number": transaction_id,
+                "OGL Reception Number": rec_no,
                 "Owner": name,
                 "Township": property_info.get("Township", ""),
                 "Range": property_info.get("Range", ""),
                 "Section": property_info.get("Section", ""),
                 "Aliquot": property_info.get("aliquot", ""),
-                "Ownership_Date": tx_to_date.get(transaction_id, ""),
+                "Ownership_Date": ownership_date,
                 "Gross_Acreage": gross_acreage,
                 "Owner's MI%": f"{final_pct:.2f}%",
                 "Estimated NMA": round(est_nma, 2),
