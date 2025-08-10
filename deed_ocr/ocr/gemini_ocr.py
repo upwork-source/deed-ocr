@@ -1116,7 +1116,7 @@ Output Format:
       "conveyance_language": "<key phrases showing conveyance of mineral interest>"
    }},
    "analysis_confidence": "<high/medium/low>",
-   "analysis_notes": "<detailed explanation of why this does/doesn't match and convey interest>"
+   "analysis_notes": "<detailed explanation of why this does/doesn't match , convey interest, and any other important information>"
 }}
 
 CRITICAL RESERVATION HANDLING:
@@ -1141,7 +1141,7 @@ CRITICAL MATCHING RULES:
   * set final_grantor_owner_percentage = ASSUMED GRANTOR OWNER MI PERCENTAGE (ownership doesn't decrease)
   * set all grantee interest_received = "0"
 - if found grantee name from document is similar to one of expected grantees, use the same name format from expected grantees, for example if one of expected grantees is "Adam C Hone" and found in document as "Hone Adam C" then use "Adam C Hone" as grantee name
-- if grantees join as tenants in common / joint tenants, put it as same object , and join there name in field name ,there interest_received should total all of them
+- grantees join as tenants in common / joint tenants, must put it as same object , and join there name in field name ,there interest_received should total all of them
 - Be very precise about fractions - look for "1/2", "undivided 1/8", "50%", etc.
 
 CRITICAL CALCULATION RULES:
@@ -1329,10 +1329,10 @@ LANGUAGE DETECTION RULES:
                     analyses_text += f"  - {grantee.get('name', 'N/A')}: {grantee.get('interest_received', '0')}%\n"
                 
                 conveyance_analysis = analysis.get('conveyance_analysis', {})
-                analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n"
                 analyses_text += f"\nTotal Interest Conveyed: {conveyance_analysis.get('total_interest_conveyed', '0')}%\n"
-                analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n"
-                analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n"
+                analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n\n"
+                analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n\n"
+                analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n\n"
                 analyses_text += f"Conveyance Language: {conveyance_analysis.get('conveyance_language', 'N/A')}\n"
             
             target_township = target_property.get('Township', 'N/A')
@@ -1366,7 +1366,7 @@ ANALYSIS INSTRUCTIONS:
    - Account for any reservations by the grantor
    - Handle multiple grantees and their respective percentages
    - Consider special conditions  or limitations
-3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and help analyze the ownership changes
+3. Use the analysis notes in "Analysis Notes Transaction","Special Conditions", And "Conveyance Language" as second source to understand the transaction calculation and help analyze the ownership changes
 4. Calculate the cumulative effect of all transactions
 5. Determine the final ownership percentages for all current owners
 6. Validate calculations (total should equal initial ownership unless there are errors)
@@ -1381,7 +1381,7 @@ CALCULATION RULES:
 
 IMPORTANT CONSIDERATIONS:
 - Only process transactions where property_match = true
-- Note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction"
+- Note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction", "Special Conditions", And "Conveyance Language" as supplementary source to understand the transaction and help analyze the ownership changes
 - Pay attention to reservation language that might affect calculations
 - Handle cases where the same person appears as both grantor and grantee in different transactions
 - Account for fractional interests and ensure percentages are accurate
@@ -1536,10 +1536,10 @@ CRITICAL CALCULATION REQUIREMENTS:
                         analyses_text += f"  - {grantee.get('name', 'N/A')}: {grantee.get('interest_received', '0')}%\n"
                     
                     conveyance_analysis = analysis.get('conveyance_analysis', {})
-                    analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n"
                     analyses_text += f"\nTotal Interest Conveyed: {conveyance_analysis.get('total_interest_conveyed', '0')}%\n"
-                    analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n"
-                    analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n"
+                    analyses_text += f"Final Grantor Owner Percentage: {conveyance_analysis.get('final_grantor_owner_percentage', '0')}%\n\n"
+                    analyses_text += f"Analysis Notes Transaction id {analysis.get('instrument_number', i)}: {analysis.get('analysis_notes', 'N/A')}\n\n"
+                    analyses_text += f"Special Conditions: {conveyance_analysis.get('special_conditions', 'None')}\n\n"
                     analyses_text += f"Conveyance Language: {conveyance_analysis.get('conveyance_language', 'N/A')}\n"
                 
                 target_township = target_property.get('Township', 'N/A')
@@ -1573,7 +1573,7 @@ CRITICAL CALCULATION REQUIREMENTS:
         - Account for any reservations by the grantor
         - Handle multiple grantees and their respective percentages
         - Consider special conditions  or limitations
-    3. Use the analysis notes in "Analysis Notes Transaction" as second source to understand the transaction and help analyze the ownership changes
+    3. 3. Use the analysis notes in "Analysis Notes Transaction","Special Conditions", And "Conveyance Language" as second source to understand the transaction calculation and help analyze the ownership changes  
     4. Calculate the cumulative effect of all transactions
     5. Track the ownership changes in the Chain of Title
     6. Determine the final ownership percentages for all current owners
@@ -1632,7 +1632,8 @@ CRITICAL CALCULATION REQUIREMENTS:
             #...if there are more owners, add them here
         ].
         "analysis_confidence": "high/medium/low",
-        "analysis_notes": "<detailed explanation of the ownership tracking and calculation process>"
+        "analysis_notes": "<detailed explanation of the ownership tracking and calculation process>",
+        "discrepancies": "<any issues found>"
     }}
 
     Example Output:

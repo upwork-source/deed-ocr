@@ -677,11 +677,12 @@ class MineralInterestTracker:
             # Build rows directly from provided chain_of_title
             target_property = getattr(self, 'current_target_property', {})
 
-            def _resolve_doc_meta(rec_no: str) -> Tuple[str, str, str]:
-                """Resolve (instrument_date, document_type, recording_date) from analysis JSON by Rec. No."""
+            def _resolve_doc_meta_and_notes(rec_no: str) -> Tuple[str, str, str, str]:
+                """Resolve (instrument_date, document_type, recording_date, analysis_notes) from analysis JSON by Rec. No."""
                 instrument_date_local = ''
                 doc_type_local = ''
                 recording_date_local = ''
+                notes_local = ''
                 try:
                     for analysis_file in output_dir.rglob(f"**/*{rec_no}_analysis.json"):
                         with open(analysis_file, 'r', encoding='utf-8') as f:
@@ -693,11 +694,12 @@ class MineralInterestTracker:
                             or data.get('recording_date')
                             or recording_date_local
                         )
-                        if instrument_date_local and doc_type_local and recording_date_local:
+                        notes_local = data.get('analysis_notes', '') or notes_local
+                        if instrument_date_local and doc_type_local and recording_date_local and notes_local:
                             break
                 except Exception:
                     pass
-                return instrument_date_local, doc_type_local, recording_date_local
+                return instrument_date_local, doc_type_local, recording_date_local, notes_local
 
             chain_data: List[Dict[str, Any]] = []
             default_notes = ownership_analysis.get('analysis_notes', '')
@@ -719,7 +721,7 @@ class MineralInterestTracker:
                 except Exception:
                     mi_grantor_pct = _normalize_percentage_to_number(mi_grantor_raw)
 
-                instrument_date, doc_type, recording_date = _resolve_doc_meta(rec_no) if rec_no else ('', '', '')
+                instrument_date, doc_type, recording_date, per_doc_notes = _resolve_doc_meta_and_notes(rec_no) if rec_no else ('', '', '', '')
 
                 chain_data.append({
                     'Grantor': grantor,
@@ -732,7 +734,7 @@ class MineralInterestTracker:
                     'Aliquot': target_property.get('aliquot', ''),
                     'MI Grantee': f"{mi_grantee_pct:.2f}%" if mi_grantee_pct > 0 else '',
                     'MI Grantor': f"{mi_grantor_pct:.2f}%" if mi_grantor_pct > 0 else '',
-                    'LLM Notes': default_notes,
+                    'LLM Notes': per_doc_notes or default_notes,
                     'Instrument Date': instrument_date,
                     'Recording Date': recording_date
                 })
@@ -1603,6 +1605,10 @@ class MineralInterestTracker:
                 #open the file and print the final_ownership
                 with open(final_ownership_file, 'r') as f:
                     final_ownership_result = json.load(f)
+                    
+                #Log the Summary of the final ownership analysis
+                logger.info(f"Final ownership analysis summary: {final_ownership_result}")
+                
                 return final_ownership_result
             
             # Use Gemini AI to deduce final ownership
@@ -1767,7 +1773,7 @@ def load_initial_data(input_file: Path) -> List[Dict[str, Any]]:
                 
                 # Expected CSV column mappings
                 expected_columns = {
-                    'reception_number': ['reception_number', 'Reception_Number', 'Rec_No', 'Rec. No.'],
+                    'reception_number': ['reception_number', 'Rec_No', 'Rec. No.','Document_Name'],
                     'Township': ['Township', 'township', 'T'],
                     'Range': ['Range', 'range', 'R'],
                     'Section': ['Section', 'section', 'S'],
@@ -1790,6 +1796,10 @@ def load_initial_data(input_file: Path) -> List[Dict[str, Any]]:
                         if csv_header in possible_names:
                             field_mapping[csv_header] = expected_field
                             break
+                #if Owners_MI is not in the field_mapping, add it with the value 100.0
+                if 'Owners_MI' not in field_mapping:
+                    field_mapping['Owners_MI'] = 'Owners_MI'
+                    field_mapping['Owners_MI'] = 100.0
                 
                 logger.info(f"Field mapping: {field_mapping}")
                 
@@ -1805,7 +1815,6 @@ def load_initial_data(input_file: Path) -> List[Dict[str, Any]]:
                             # Clean and convert values
                             if value and str(value).strip():
                                 cleaned_value = str(value).strip()
-                                
                                 # Special handling for numeric fields
                                 if expected_field in ['Gross_Acreage', 'Owners_MI', 'Estimated_NM']:
                                     try:
@@ -1822,7 +1831,9 @@ def load_initial_data(input_file: Path) -> List[Dict[str, Any]]:
                     if 'reception_number' not in property_data:
                         logger.error(f"Row {row_num}: Missing required field 'reception_number'")
                         continue
-                    
+                    #clean reception_number remove "-" and " "
+                    if 'reception_number' in property_data:
+                        property_data['reception_number'] = property_data['reception_number'].replace('-1', '').replace(' ', '')
                     # Set defaults for missing fields
                     defaults = {
                         'County': 'Weld',
