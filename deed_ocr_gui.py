@@ -27,7 +27,7 @@ class DeedOCRGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Deed OCR - Simple Interface")
-        self.root.geometry("800x900")
+        self.root.geometry("800x1100")
         
         # Create notebook for tabs
         self.notebook = ttk.Notebook(root)
@@ -178,20 +178,42 @@ class DeedOCRGUI:
         search_frame = ttk.Frame(self.notebook)
         self.notebook.add(search_frame, text="Weld County Search")
         
+        # Create a canvas and scrollbar for scrollable content
+        canvas = tk.Canvas(search_frame)
+        scrollbar = ttk.Scrollbar(search_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+        
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        # Pack canvas and scrollbar
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        # Bind mouse wheel to canvas
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        
         # Title
-        title_label = tk.Label(search_frame, text="Weld County Recorder Search", 
+        title_label = tk.Label(scrollable_frame, text="Weld County Recorder Search", 
                               font=("Arial", 16, "bold"))
         title_label.pack(pady=10)
         
         # Description
         desc_text = ("Search the Weld County Recorder's office database for records.\n"
                     "Fill in at least one search criteria below.")
-        desc_label = tk.Label(search_frame, text=desc_text, wraplength=700, justify=tk.CENTER)
+        desc_label = tk.Label(scrollable_frame, text=desc_text, wraplength=700, justify=tk.CENTER)
         desc_label.pack(pady=5)
         
         # Search criteria section
-        criteria_frame = tk.LabelFrame(search_frame, text="Search Criteria", padx=10, pady=10)
-        criteria_frame.pack(fill=tk.X, padx=20, pady=10)
+        criteria_frame = tk.LabelFrame(scrollable_frame, text="Search Criteria", padx=10, pady=6)
+        criteria_frame.pack(fill=tk.X, padx=20, pady=6)
         
         # Document number
         doc_frame = tk.Frame(criteria_frame)
@@ -231,19 +253,19 @@ class DeedOCRGUI:
         
         tk.Label(date_inner_frame, text="(MM/DD/YYYY)").pack(side=tk.LEFT, padx=(10,0))
         
-        # Document type
+        # # Document type
         doc_type_frame = tk.Frame(criteria_frame)
         doc_type_frame.pack(fill=tk.X, pady=2)
-        tk.Label(doc_type_frame, text="Document Type:", width=15, anchor=tk.W).pack(side=tk.LEFT)
+        # tk.Label(doc_type_frame, text="Document Type:", width=15, anchor=tk.W).pack(side=tk.LEFT)
         self.doc_type_var = tk.StringVar()
-        doc_type_combo = ttk.Combobox(doc_type_frame, textvariable=self.doc_type_var, 
-                                     values=["", "OIL & GAS LEASE", "DEED", "MINERAL DEED", "ASSIGNMENT"], 
-                                     width=27)
-        doc_type_combo.pack(side=tk.LEFT, padx=(10,0))
+        # doc_type_combo = ttk.Combobox(doc_type_frame, textvariable=self.doc_type_var, 
+        #                              values=["", "OIL & GAS LEASE", "DEED", "MINERAL DEED", "ASSIGNMENT"], 
+        #                              width=27)
+        # doc_type_combo.pack(side=tk.LEFT, padx=(10,0))
         
         # PLSS section
-        plss_frame = tk.LabelFrame(search_frame, text="PLSS (Public Land Survey System)", padx=10, pady=10)
-        plss_frame.pack(fill=tk.X, padx=20, pady=10)
+        plss_frame = tk.LabelFrame(scrollable_frame, text="PLSS (Public Land Survey System)", padx=10, pady=6)
+        plss_frame.pack(fill=tk.X, padx=20, pady=6)
         
         plss_inner_frame = tk.Frame(plss_frame)
         plss_inner_frame.pack()
@@ -260,11 +282,45 @@ class DeedOCRGUI:
         self.range_var = tk.StringVar()
         tk.Entry(plss_inner_frame, textvariable=self.range_var, width=10).pack(side=tk.LEFT, padx=(5,0))
         
-        # Output file selection
-        output_search_frame = tk.LabelFrame(search_frame, text="Output", padx=10, pady=10)
-        output_search_frame.pack(fill=tk.X, padx=20, pady=10)
+        # Document Type Filtering section
+        filter_frame = tk.LabelFrame(scrollable_frame, text="Document Type Filtering", padx=10, pady=6)
+        filter_frame.pack(fill=tk.X, padx=20, pady=6)
         
-        tk.Label(output_search_frame, text="Save results to file (optional):").pack(anchor=tk.W)
+        filter_inner_frame = tk.Frame(filter_frame)
+        filter_inner_frame.pack(fill=tk.X)
+        
+        tk.Label(filter_inner_frame, text="Filter by document type:", width=20, anchor=tk.W).pack(side=tk.LEFT)
+        
+        self.filter_doc_types_var = tk.StringVar(value="none")
+        filter_combo = ttk.Combobox(filter_inner_frame, textvariable=self.filter_doc_types_var, 
+                                   values=[
+                                       ("list_doc", "Legal Documents only (Deeds, Orders,Stiplulation, etc.)"),
+                                       ("ogls", "Oil & Gas Leases only"),
+                                       ("both", "Both Legal Docs and OGLs")
+                                   ], state="readonly", width=35)
+        
+        # Set up the combo box with display values but store the actual values
+        filter_options = [
+            "Legal Documents only (Deeds, Orders, etc.)",
+            "Oil & Gas Leases only", 
+            "Both Legal Docs and OGLs"
+        ]
+        filter_values = ["list_doc", "ogls", "both"]
+        
+        filter_combo = ttk.Combobox(filter_inner_frame, values=filter_options, state="readonly", width=35)
+        filter_combo.current(0)  # Set default to first option
+        filter_combo.pack(side=tk.LEFT, padx=(10,0))
+        
+        # Store the combo box reference and create a mapping
+        self.filter_combo = filter_combo
+        self.filter_mapping = dict(zip(filter_options, filter_values))
+        
+        # Output file selection
+        output_search_frame = tk.LabelFrame(scrollable_frame, text="Output", padx=10, pady=6)
+        output_search_frame.pack(fill=tk.X, padx=20, pady=6)
+        
+        # JSON Output
+        tk.Label(output_search_frame, text="Save JSON results to file (optional):").pack(anchor=tk.W)
         search_output_frame = tk.Frame(output_search_frame)
         search_output_frame.pack(fill=tk.X, pady=5)
         
@@ -273,6 +329,48 @@ class DeedOCRGUI:
         search_output_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         
         tk.Button(search_output_frame, text="Browse", command=self.browse_search_output).pack(side=tk.RIGHT, padx=(5,0))
+        
+        # Excel Export Option
+        excel_export_frame = tk.Frame(output_search_frame)
+        excel_export_frame.pack(fill=tk.X, pady=(10,0))
+        
+        self.export_excel_var = tk.BooleanVar()
+        excel_checkbox = tk.Checkbutton(excel_export_frame, text="Export to Excel (.xlsx):", 
+                                       variable=self.export_excel_var, command=self.toggle_excel_export)
+        excel_checkbox.pack(side=tk.LEFT)
+        
+        excel_export_path_frame = tk.Frame(output_search_frame)
+        excel_export_path_frame.pack(fill=tk.X, pady=5)
+        
+        self.excel_export_var = tk.StringVar()
+        self.excel_export_entry = tk.Entry(excel_export_path_frame, textvariable=self.excel_export_var, 
+                                          state='disabled')
+        self.excel_export_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        
+        self.excel_export_btn = tk.Button(excel_export_path_frame, text="Browse", 
+                                         command=self.browse_excel_export, state='disabled')
+        self.excel_export_btn.pack(side=tk.RIGHT, padx=(5,0))
+        
+        # CSV Export Option
+        csv_export_frame = tk.Frame(output_search_frame)
+        csv_export_frame.pack(fill=tk.X, pady=(5,0))
+        
+        self.export_csv_var = tk.BooleanVar()
+        csv_checkbox = tk.Checkbutton(csv_export_frame, text="Export to CSV (semicolon-separated):", 
+                                     variable=self.export_csv_var, command=self.toggle_csv_export)
+        csv_checkbox.pack(side=tk.LEFT)
+        
+        csv_export_path_frame = tk.Frame(output_search_frame)
+        csv_export_path_frame.pack(fill=tk.X, pady=5)
+        
+        self.csv_export_var = tk.StringVar()
+        self.csv_export_entry = tk.Entry(csv_export_path_frame, textvariable=self.csv_export_var, 
+                                        state='disabled')
+        self.csv_export_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        
+        self.csv_export_btn = tk.Button(csv_export_path_frame, text="Browse", 
+                                       command=self.browse_csv_export, state='disabled')
+        self.csv_export_btn.pack(side=tk.RIGHT, padx=(5,0))
         
         # PDF download options
         pdf_download_frame = tk.Frame(output_search_frame)
@@ -296,15 +394,15 @@ class DeedOCRGUI:
         self.pdf_download_btn.pack(side=tk.RIGHT, padx=(5,0))
         
         # Search button
-        search_btn = tk.Button(search_frame, text="Search Records", command=self.search_weld_county,
+        search_btn = tk.Button(scrollable_frame, text="Search Records", command=self.search_weld_county,
                               bg="#2196F3", fg="white", font=("Arial", 12, "bold"), height=2)
-        search_btn.pack(pady=20)
+        search_btn.pack(pady=12)
         
-        # Results
-        results_frame = tk.LabelFrame(search_frame, text="Search Results", padx=10, pady=10)
-        results_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+        # Results - give this a fixed, substantial height
+        results_frame = tk.LabelFrame(scrollable_frame, text="Search Results", padx=10, pady=8)
+        results_frame.pack(fill=tk.X, padx=20, pady=(8,20))
         
-        self.search_results_text = scrolledtext.ScrolledText(results_frame, height=10, state=tk.DISABLED)
+        self.search_results_text = scrolledtext.ScrolledText(results_frame, height=20, state=tk.DISABLED)
         self.search_results_text.pack(fill=tk.BOTH, expand=True)
     
     def create_stage3_tab(self):
@@ -501,6 +599,8 @@ Features:
 - PDF Processing: Extract legal descriptions from deed PDFs
 - Weld County Search: Search recorder's database for records
   * NEW: Can now download PDFs directly from search results
+  * NEW: Export search results to Excel (.xlsx) or CSV format
+  * Excel format matches "weld county search.csv" template structure
   * Check "Download PDFs from search results" and select a download directory
 - Stage 3 Tracking: Track mineral interest ownership changes through time
 - Stage-2 Processing: Batch operations on folders
@@ -510,7 +610,9 @@ Tips:
 - Use High Accuracy Mode for better results (slower)
 - Stage 3 requires both API keys and can take significant time for complex ownership chains
 - PDF downloads from Weld County search are saved using instrument numbers as filenames
-- Large searches with PDF downloads may take considerable time"""
+- Large searches with PDF downloads may take considerable time
+- Excel export format: Grantors = grantors (semicolon-separated), Rec. No = instrument_number, etc.
+- CSV export uses semicolon separators to match the template format"""
         
         # Use ScrolledText instead of Label for scrollable instructions
         instructions_text_widget = scrolledtext.ScrolledText(instructions_frame, height=15, 
@@ -568,6 +670,46 @@ Tips:
         foldername = filedialog.askdirectory(title="Select directory to download PDFs")
         if foldername:
             self.pdf_download_dir_var.set(foldername)
+            
+    def toggle_excel_export(self):
+        """Toggle Excel export fields based on checkbox state."""
+        if self.export_excel_var.get():
+            self.excel_export_entry.config(state='normal')
+            self.excel_export_btn.config(state='normal')
+        else:
+            self.excel_export_entry.config(state='disabled')
+            self.excel_export_btn.config(state='disabled')
+            self.excel_export_var.set("")
+            
+    def browse_excel_export(self):
+        """Browse for Excel export file."""
+        filename = filedialog.asksaveasfilename(
+            title="Save Excel export as",
+            defaultextension=".xlsx",
+            filetypes=[("Excel files", "*.xlsx"), ("All files", "*.*")]
+        )
+        if filename:
+            self.excel_export_var.set(filename)
+            
+    def toggle_csv_export(self):
+        """Toggle CSV export fields based on checkbox state."""
+        if self.export_csv_var.get():
+            self.csv_export_entry.config(state='normal')
+            self.csv_export_btn.config(state='normal')
+        else:
+            self.csv_export_entry.config(state='disabled')
+            self.csv_export_btn.config(state='disabled')
+            self.csv_export_var.set("")
+            
+    def browse_csv_export(self):
+        """Browse for CSV export file."""
+        filename = filedialog.asksaveasfilename(
+            title="Save CSV export as",
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]
+        )
+        if filename:
+            self.csv_export_var.set(filename)
             
     def browse_trs_complete(self):
         """Browse for TRS complete file."""
@@ -835,13 +977,29 @@ Tips:
         if self.download_pdfs_var.get() and self.pdf_download_dir_var.get().strip():
             cmd.extend(["--download-pdfs", self.pdf_download_dir_var.get().strip()])
             
+        # Add Excel export if requested
+        if self.export_excel_var.get() and self.excel_export_var.get().strip():
+            cmd.extend(["--excel-output", self.excel_export_var.get().strip()])
+            
+        # Add CSV export if requested
+        if self.export_csv_var.get() and self.csv_export_var.get().strip():
+            cmd.extend(["--csv-output", self.csv_export_var.get().strip()])
+            
         # Add session ID if provided
         session_id = self.weld_session_var.get().strip()
         if session_id:
             cmd.extend(["--jsessionid", session_id])
+        
+        # Add document type filtering
+        filter_display_value = self.filter_combo.get()
+        filter_option = self.filter_mapping.get(filter_display_value, "none")
+        if filter_option != "none":
+            cmd.extend(["--filter-doc-types", filter_option])
             
         self.status_var.set("Searching Weld County records...")
         self.log_search_results(f"🔍 Starting Weld County search...")
+        if filter_option != "none":
+            self.log_search_results(f"📋 Document type filtering: {filter_option}")
         self.log_search_results(f"Command: {' '.join(cmd)}")
         self.log_search_results("=" * 50)
         

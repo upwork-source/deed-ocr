@@ -795,6 +795,22 @@ def process(
     type=click.Path(path_type=Path),
     help="Directory to download PDFs to (enables PDF download for search results)",
 )
+@click.option(
+    "--filter-doc-types",
+    type=click.Choice(["none", "list_doc", "ogls", "both"]),
+    default="none",
+    help="Filter results by document types: 'list_doc' (deeds and legal docs), 'ogls' (oil & gas leases), 'both' (list_doc + ogls), 'none' (no filtering)",
+)
+@click.option(
+    "--excel-output",
+    type=click.Path(path_type=Path),
+    help="Export results to Excel file (.xlsx) in addition to JSON output",
+)
+@click.option(
+    "--csv-output",
+    type=click.Path(path_type=Path),
+    help="Export results to CSV file in addition to JSON output",
+)
 def weld_search(
     document_number: str,
     start_date: str,
@@ -810,6 +826,9 @@ def weld_search(
     jsessionid: str,
     verbose: bool,
     download_pdfs: Path,
+    filter_doc_types: str,
+    excel_output: Path,
+    csv_output: Path,
 ):
     """
     Search Weld County Recorder records.
@@ -830,6 +849,12 @@ def weld_search(
         
         # Save results to file
         deed-ocr weld-search --grantor "SMITH" --output results.json
+        
+        # Export to Excel format
+        deed-ocr weld-search --grantor "SMITH" --excel-output results.xlsx
+        
+        # Export to CSV format (semicolon-separated)
+        deed-ocr weld-search --grantor "SMITH" --csv-output results.csv
         
         # Search and download PDFs to a directory
         deed-ocr weld-search --grantor "SMITH" --download-pdfs ./pdfs/
@@ -882,8 +907,13 @@ def weld_search(
         click.echo(f"Search parameters: {search_params}")
     
     try:
-        # Perform the search
-        results = search_weld_records(search_params, jsessionid, page)
+        # Perform the search with filtering
+        if verbose and filter_doc_types != "none":
+            click.echo(f"🔍 Document type filtering enabled: {filter_doc_types}")
+        
+        results = search_weld_records(search_params, jsessionid, page, 
+                                    fetch_detailed_grantees=True, 
+                                    filter_doc_types=filter_doc_types)
         
         if verbose:
             click.echo(f"✅ Found {len(results)} results")
@@ -925,6 +955,24 @@ def weld_search(
                 click.echo(json.dumps(results, indent=2))
             else:
                 click.echo("No results found.")
+        
+        # Export to Excel if requested
+        if excel_output and results:
+            from deed_ocr.utils.excel_export import export_weld_results_to_excel
+            try:
+                excel_path = export_weld_results_to_excel(results, excel_output, include_download_links=True)
+                click.echo(f"📊 Excel export saved to: {excel_path}")
+            except Exception as e:
+                click.echo(f"⚠️  Excel export failed: {e}")
+        
+        # Export to CSV if requested
+        if csv_output and results:
+            from deed_ocr.utils.excel_export import export_csv_format
+            try:
+                csv_path = export_csv_format(results, csv_output)
+                click.echo(f"📋 CSV export saved to: {csv_path}")
+            except Exception as e:
+                click.echo(f"⚠️  CSV export failed: {e}")
         
         # Summary
         if verbose and results:

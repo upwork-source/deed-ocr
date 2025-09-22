@@ -545,11 +545,61 @@ class WeldCountySearcher:
         
         return downloaded_files
 
+    def filter_results_by_doc_types(self, results: List[Dict[str, Any]], 
+                                   filter_type: str = "none") -> List[Dict[str, Any]]:
+        """
+        Filter search results by document types.
+        
+        Args:
+            results: List of search results to filter
+            filter_type: Type of filtering to apply:
+                - "none": No filtering (return all results)
+                - "list_doc": Filter to include only legal documents (deeds, orders, etc.)
+                - "ogls": Filter to include only Oil & Gas Leases
+                - "both": Include both legal documents and OGLs
+                
+        Returns:
+            Filtered list of search results
+        """
+        if filter_type == "none" or not results:
+            return results
+        
+        try:
+            # Import the document type lists
+            from deed_ocr.utils.list_docs import list_doc, OGLs
+            
+            # Determine which document types to include
+            allowed_doc_types = []
+            if filter_type == "list_doc":
+                allowed_doc_types = [doc_type.upper() for doc_type in list_doc]
+            elif filter_type == "ogls":
+                allowed_doc_types = [doc_type.upper() for doc_type in OGLs]
+            elif filter_type == "both":
+                allowed_doc_types = [doc_type.upper() for doc_type in list_doc + OGLs]
+            else:
+                # Invalid filter type, return all results
+                return results
+            
+            # Filter results by document type
+            filtered_results = []
+            for result in results:
+                doc_type = result.get('document_type', '').upper().strip()
+                if doc_type in allowed_doc_types:
+                    filtered_results.append(result)
+            
+            return filtered_results
+            
+        except ImportError:
+            # If list_docs module is not available, return all results
+            print("Warning: Could not import document type lists for filtering")
+            return results
+
 
 def search_weld_records(search_params: Dict[str, Any], 
                        jsessionid: Optional[str] = None,
                        page: int = 1,
-                       fetch_detailed_grantees: bool = True) -> List[Dict[str, Any]]:
+                       fetch_detailed_grantees: bool = True,
+                       filter_doc_types: str = "none") -> List[Dict[str, Any]]:
     """
     Convenience function to search Weld County records.
     
@@ -558,6 +608,7 @@ def search_weld_records(search_params: Dict[str, Any],
         jsessionid: Optional session ID (will use environment variable if not provided)
         page: Page number for results (default: 1)
         fetch_detailed_grantees: If True, fetch additional grantees from document detail pages
+        filter_doc_types: Filter results by document types ("none", "list_doc", "ogls", "both")
         
     Returns:
         List of dictionaries containing search result data
@@ -568,15 +619,21 @@ def search_weld_records(search_params: Dict[str, Any],
             "field_DocumentNumberID": "4977647"
         })
         
-        # Search by grantor and date range with detailed grantees
+        # Search by grantor and date range with detailed grantees and filter for legal docs only
         results = search_weld_records({
             "field_GrantorID-holderInput": "WICKSTROM DONALD L",
             "field_GrantorID-holderValue": "WICKSTROM DONALD L",
             "field_RecordingDateID_DOT_StartDate": "12/12/2002"
-        }, fetch_detailed_grantees=True)
+        }, fetch_detailed_grantees=True, filter_doc_types="list_doc")
     """
     searcher = WeldCountySearcher(jsessionid)
-    return searcher.search(search_params, page, fetch_detailed_grantees)
+    results = searcher.search(search_params, page, fetch_detailed_grantees)
+    
+    # Apply filtering if requested
+    if filter_doc_types != "none":
+        results = searcher.filter_results_by_doc_types(results, filter_doc_types)
+    
+    return results
 
 
 def download_weld_pdf(download_link: str, output_dir: str = ".", 
