@@ -1,1 +1,295 @@
-[Content(parts=[Part(video_metadata=None, thought=None, inline_data=None, file_data=None, thought_signature=None, code_execution_result=None, executable_code=None, function_call=None, function_response=None, text='Analyze the complete chain of title for a mineral property , Track the ownership changes and calculate the final ownership percentages.\n\n    TARGET PROPERTY:\n    - Township: 8N\n    - Range: 56W\n    - Section: 20\n    - Aliquot: NE\n\n    INITIAL OWNERSHIP: 100.0% (assumed starting ownership)\n\n    CHRONOLOGICAL TRANSACTION CHAIN:\n    \n=== TRANSACTION id 1525860 ===\nRecording Date: 01/09/1969 12:00 AM\nDocument Date: 1968-12-17\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: Leo J. Derks and Isabel L. Derks\nInterest Conveyed: 100%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS LEO J and DERKS ISABEL L: 0%\n\nTotal Interest Conveyed: 100%\nFinal Grantor Owner Percentage: 100.0%\n\nAnalysis Notes Transaction id 1525860: The document is a General Warranty Deed where the grantors, Leo J. Derks and Isabel L. Derks, convey property to themselves to create a joint tenancy with right of survivorship. This is a self-conveyance. One of the described properties is an exact match for the target property (NE/4 of Section 20, T8N, R56W). The deed conveys 100% of the grantors\' interest. Because it is a self-conveyance to change the form of title, the grantors\' net ownership percentage remains unchanged. As per specific instructions for self-conveyances, the grantee\'s \'interest_received\' is set to \'0\' and the \'final_grantor_owner_percentage\' is set to the assumed starting percentage.\n\nSpecial Conditions: Subject to mineral conveyances, oil and gas leases, public roads, and rights of way of record.\n\nConveyance Language: grant, bargain, sell and convey\n\n=== TRANSACTION id 1776061 ===\nRecording Date: 12/18/1978 12:00 AM\nDocument Date: 1978-12-11\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - MILLER GENEVIEVE S: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 62.5%\n\nAnalysis Notes Transaction id 1776061: The document is a General Warranty Deed which explicitly conveys an undivided one-eighth (1/8) or 12.5% absolute interest in two properties. One of the described properties, the NE/4 of Section 20, T8N, R56W, is a perfect match for the target property. The conveyance is from Leo J. Derks and Isabel L. Derks to Genevieve S. Miller. There are no reservations mentioned in the document. The final grantor ownership is calculated by subtracting the conveyed 12.5% from the assumed 75.0% ownership.\n\nSpecial Conditions: None\n\nConveyance Language: do by these presents, Grant, Bargain, Sell, and convey unto said party of the second part, her heirs and assigns, all the following described real estate... An undivided one-eighth (1/8) interest in and to the following described real estate\n\n=== TRANSACTION id 1776062 ===\nRecording Date: 12/18/1978 12:00 AM\nDocument Date: 1978-12-11\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - ANDERSON ROSEMARY: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 75.0%\n\nAnalysis Notes Transaction id 1776062: The document is a General Warranty Deed that clearly conveys an absolute undivided 1/8th interest in two properties. One of the described properties, the NE1/4 of Section 20, T8N, R56W, is a perfect match for the target property. The conveyance is from Leo J. Derks and Isabel L. Derks to Rosemary Anderson. The conveyance is an absolute fraction of the property (1/8 or 12.5%), not a fraction of the grantor\'s interest. Assuming the grantor\'s initial ownership was 87.5%, their remaining ownership after this conveyance is 75.0%.\n\nSpecial Conditions: None\n\nConveyance Language: do by these presents, Grant, Bargain, Sell, and convey unto said party of the second part, her heirs and assigns, all the following described real estate, situated in Weld County, in the State of Colorado, to-wit: An undivided one-eighth (1/8) interest in and to the following described real estate:\n\n=== TRANSACTION id 1776063 ===\nRecording Date: 12/18/1978 12:00 AM\nDocument Date: 1978-12-11\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS EUGENE L: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 87.5%\n\nAnalysis Notes Transaction id 1776063: The document is a General Warranty Deed explicitly conveying an undivided 1/8 (12.5%) interest in two properties. One of the described properties, the NE/4 of Section 20, T8N, R56W, is a perfect match for the target property. The grantors are Leo J. Derks and Isabel L. Derks, and the sole grantee is Eugene L. Derks, matching the expected grantee. The conveyance is absolute and no interests are reserved.\n\nSpecial Conditions: The conveyance is for an estate of inheritance, in fee simple, and the grantors warrant and defend the title against all claims.\n\nConveyance Language: That said parties of the first part...do by these presents, Grant, Bargain, Sell, and convey unto said party of the second part, his heirs and assigns, all the following described real estate... An undivided one-eighth (1/8) interest in and to the following described real estate\n\n=== TRANSACTION id 1776060 ===\nRecording Date: 12/18/1978 12:00 AM\nDocument Date: 1978-12-12\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS EDWIN C: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 50.0%\n\nAnalysis Notes Transaction id 1776060: The document is a General Warranty Deed that conveys an undivided 1/8th (12.5%) interest in two properties, one of which is an exact match for the target property (NE/4 of Section 20, T8N, R56W). The conveyance is an absolute fraction of the property, not a fraction of the grantor\'s interest. The grantee name in the document, \'EDWIN C. DERKS\', matches an expected grantee and has been formatted accordingly. The final grantor ownership percentage is calculated by subtracting the conveyed 12.5% from the assumed starting ownership of 62.5%.\n\nSpecial Conditions: The property is conveyed free and clear with standard warranty covenants. No special reservations or limitations are noted.\n\nConveyance Language: parties of the first part ... do by these presents, Grant, Bargain, Sell, and convey unto said party of the second part, his heirs and assigns, all the following described real estate\n\n=== TRANSACTION id 1778567 ===\nRecording Date: 01/12/1979 12:00 AM\nDocument Date: 1979-01-11\nDocument Type: GENERAL WARRANTY DEED\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS EUGENE L: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 25.0%\n\nAnalysis Notes Transaction id 1778567: The document is a General Warranty Deed that conveys an absolute \'undivided one-eighth (1/8) interest\' in two properties. One of these properties, the NE/4 of Section 20, T8N, R56W, is a perfect match for the target property. The conveyed interest is 12.5% of the property. The grantor\'s final ownership is calculated by subtracting the conveyed 12.5% from the assumed initial ownership of 37.5%. There are no reservations noted in the document.\n\nSpecial Conditions: None\n\nConveyance Language: do by these presents, Grant, Bargain, Sell, and Convey unto said party of the second part, his heirs and assigns, all the following described real estate...An undivided one-eighth (1/8) interest in and to the following described real estate\n\n=== TRANSACTION id 1778565 ===\nRecording Date: 01/12/1979 12:00 AM\nDocument Date: 1979-01-11\nDocument Type: GENERAL WARRANTY DEED\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - ANDERSON ROSEMARY: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 0.0%\n\nAnalysis Notes Transaction id 1778565: The document is a General Warranty Deed that explicitly conveys an undivided 1/8 (12.5%) interest in the target property (NE/4 of Section 20, T8N, R56W) from the grantors to the grantee. The description in the deed is an exact match for the target property. The conveyance is absolute, transferring a 12.5% interest. Assuming the grantor started with 12.5% ownership, this conveyance transfers all of their interest, leaving them with 0%.\n\nSpecial Conditions: None\n\nConveyance Language: An undivided one-eighth (1/8) interest in and to the following described real estate... do by these presents, Grant, Bargain, Sell and Convey unto said party of the second part, her heirs and assigns\n\n=== TRANSACTION id 1778566 ===\nRecording Date: 01/12/1979 12:00 AM\nDocument Date: 1979-01-09\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - MILLER GENEVIEVE S: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 12.5%\n\nAnalysis Notes Transaction id 1778566: The document is a General Warranty Deed that explicitly conveys an undivided one-eighth (1/8) interest in property that includes an exact match for the target property (NE/4 of Section 20, T8N, R56W). The conveyance is an absolute 12.5% of the property, not a relative share of the grantor\'s interest. The grantee matches the expected grantee. Based on the assumed grantor ownership of 25.0%, the grantors convey 12.5% and retain 12.5%.\n\nSpecial Conditions: None\n\nConveyance Language: Grant, Bargain, Sell, and Convey\n\n=== TRANSACTION id 1778568 ===\nRecording Date: 01/12/1979 12:00 AM\nDocument Date: 1979-01-09\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: LEO J. DERKS and ISABEL L. DERKS\nInterest Conveyed: 12.5%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS EDWIN C: 12.5%\n\nTotal Interest Conveyed: 12.5%\nFinal Grantor Owner Percentage: 37.5%\n\nAnalysis Notes Transaction id 1778568: The document is a General Warranty Deed that explicitly conveys an undivided one-eighth (1/8) interest in the target property (NE/4, Section 20, T8N, R56W) among other properties. The grantors are Leo J. Derks and Isabel L. Derks, and the grantee is Edwin C. Derks, matching the expected grantee. The conveyed interest is an absolute 12.5% of the property. Assuming the grantors started with 50.0% ownership, their remaining ownership is 37.5% (50.0% - 12.5%).\n\nSpecial Conditions: None\n\nConveyance Language: do by these presents, Grant, Bargain, Sell, and Convey unto said party of the second part, his heirs and assigns, all the following described real estate...An undivided one-eighth (1/8) interest in and to the following described real estate\n\n=== TRANSACTION id 1995188 ===\nRecording Date: 01/14/1985 02:30 PM\nDocument Date: 1984-11-11\nDocument Type: Quit Claim Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: ROSEMARY ANDERSON\nInterest Conveyed: 1.5625%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS FAMILY PARTNERSHIP: 1.5625%\n\nTotal Interest Conveyed: 1.5625%\nFinal Grantor Owner Percentage: 0.0%\n\nAnalysis Notes Transaction id 1995188: The document is a Quit Claim Deed that explicitly matches the target property\'s township, range, section, and aliquot (Northeast quarter). The grantor, Rosemary Anderson, conveys her interest to the grantee, DERKS FAMILY PARTNERSHIP, which matches the expected grantee. The deed conveys \'all the right, title, interest, claim and demand which the grantor has\', which is interpreted as a conveyance of 100% of the grantor\'s interest. Based on the assumed grantor ownership of 1.5625%, the entire interest is conveyed, leaving the grantor with a 0% remaining interest.\n\nSpecial Conditions: Handwritten notes on the margin state \'only 1/4\' and \'an undivided 1/4\'. These are considered annotations and not part of the formal typed conveyance, which is for \'all the right, title, interest...\'.\n\nConveyance Language: has remised, released, sold, conveyed and Quit-Claimed, and by these presents do remise, release, sell, convey, and Quit Claim unto the grantee, its heirs and assigns forever, all the right, title, interest, claim and demand which the grantor has in and to the following described real property\n\n=== TRANSACTION id 1995187 ===\nRecording Date: 01/14/1985 02:29 PM\nDocument Date: 1984-11-27\nDocument Type: Quit Claim Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: EUGENE L. DERKS\nInterest Conveyed: 4.6875%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS FAMILY PARTNERSHIP: 4.6875%\n\nTotal Interest Conveyed: 4.6875%\nFinal Grantor Owner Percentage: 0.0%\n\nAnalysis Notes Transaction id 1995187: The document is a Quit Claim Deed where the grantor, Eugene L. Derks, transfers his interest in the property to the Derks Family Partnership. The legal description is an exact match for the target property. The language \'all the right, title, interest... which the grantor has\' constitutes a relative conveyance of 100% of the grantor\'s holdings. Based on the assumed ownership of 4.6875%, the full 4.6875% interest is conveyed, leaving the grantor with 0% interest in the specified property.\n\nSpecial Conditions: None\n\nConveyance Language: remise, release, sell, convey, and Quit-Claim unto the grantee, its heirs and assigns forever, all the right, title, interest, claim and demand which the grantor has\n\n=== TRANSACTION id 1995185 ===\nRecording Date: 01/14/1985 02:29 PM\nDocument Date: 1984-11-28\nDocument Type: Quit Claim Deed\nProperty Match: True\nConveys Interest: True\n\nGrantor: EDWIN C. DERKS\nInterest Conveyed: 6.25%\nInterest Reserved: 0%\n\nGrantees:\n  - DERKS FAMILY PARTNERSHIP: 6.25%\n\nTotal Interest Conveyed: 6.25%\nFinal Grantor Owner Percentage: 0.0%\n\nAnalysis Notes Transaction id 1995185: The document is a Quit Claim Deed where the grantor, Edwin C. Derks, conveys all of his interest in the property to the grantee, Derks Family Partnership. The property description is an exact match for the target property. The conveyance language indicates a transfer of 100% of the grantor\'s interest. Based on the assumed grantor ownership of 6.25%, the entire 6.25% interest is conveyed, leaving the grantor with 0% ownership in the target property. The grantee name matches the expected grantee.\n\nSpecial Conditions: None\n\nConveyance Language: has remised, released, sold, conveyed and Quit-Claimed, and by these presents do remise, release, sell, convey, and Quit-Claim unto the grantee, its heirs and assigns forever, all the right, title, interest, claim and demand which the grantor has\n\n=== TRANSACTION id 2094693 ===\nRecording Date: 04/06/1987 03:07 PM\nDocument Date: 1986-12-24\nDocument Type: General Warranty Deed\nProperty Match: True\nConveys Interest: False\n\nGrantor: HERBERT MILLER, GENEVIEVE S. MILLER, JACK R. ANDERSON, ROSEMARY ANDERSON, EUGENE L. DERKS, MARILYN L. DERKS\nInterest Conveyed: 0%\nInterest Reserved: 100%\n\nGrantees:\n  - DERKS EDWIN C: 0%\n\nTotal Interest Conveyed: 0%\nFinal Grantor Owner Percentage: 0.0%\n\nAnalysis Notes Transaction id 2094693: The document explicitly matches the target property. It purports to convey a three-fourths (3/4) interest in the real estate to the grantee. However, it contains a specific reservation clause stating \'reserving and excepting unto the grantors... all of the oil, gas, and mineral in and under the surface of said land\'. This means the grantors are retaining 100% of the mineral estate. Therefore, no mineral interest is conveyed to the grantee, and \'conveys_interest\' is set to false.\n\nSpecial Conditions: However, reserving and excepting unto the grantors, their heirs, executors, administrators and assigns, all of the oil, gas, and mineral in and under the surface of said land, together with the full and free right to enter upon said premises and use so much of the surface thereof as may be reasonably necessary for operating, drilling and marketing the production thereof. This provision is a part of the consideration of this deed.\n\nConveyance Language: Grant, Bargain, Sell, and Convey\n\n\n    END OF CHRONOLOGICAL TRANSACTION CHAIN\n\n    ANALYSIS INSTRUCTIONS:\n    1. Process each transaction in chronological order (already sorted by recording date)\n    2. For each transaction that matches the target property:\n        - Track how ownership changes from grantor to grantees\n        - Account for any reservations by the grantor\n        - Handle multiple grantees and their respective percentages\n        - Consider special conditions  or limitations\n    3. 3. Use the analysis notes in "Analysis Notes Transaction","Special Conditions", And "Conveyance Language" as second source to understand the transaction calculation and help analyze the ownership changes  \n    4. Calculate the cumulative effect of all transactions\n    5. Track the ownership changes in the Chain of Title\n    6. Determine the final ownership percentages for all current owners\n    7. Validate calculations (total should equal initial ownership unless there are errors)\n\n    CALCULATION RULES:\n    - For each valid conveyance:\n        * Reduce grantor\'s ownership by interest_conveyed\n        * Add interest_received to each grantee\n        * Account for any interest_reserved by grantor\n    - Track ownership changes through the entire chain\n    - Handle complex scenarios like partial interests, joint ownership, etc.\n\n\n    IMPORTANT CONSIDERATIONS:\n    - Only process transactions where property_match = true\n    - note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction" as supplementary source\n    - Pay attention to reservation language that might affect calculations\n    - Handle cases where : \n        * the same person appears as both grantor and grantee in different transactions\n        * grantee or grantor is join as tenants in common / joint tenants\n    - Account for fractional interests and ensure percentages are accurate\n    - Label the unknown owners as "Unknown Owner"\n    - Note any discrepancies or calculation errors\n\n    Output Format:\n    {\n        "chain_of_title": [\n            // initial Chain of Title\n            {\n                "grantor": "<Grantor>",\n                "grantee": "<should be empty>",\n                "Rec. No.": "<Transaction id>",\n                "MI Grantor": "<percentage of ownership of the grantor(initial ownership)>",\n                "recording_date": "<Recording Date of transaction>",\n                "MI Grantee": "<should be empty>",\n            },\n            // ownership changes in the Chain of Title\n            {\n                "grantor": "<Grantor>",\n                "grantee": "<Grantee1>",\n                "Rec. No.": "<Transaction id>",\n                "recording_date": "<Recording Date of transaction>",\n                "MI Grantor": "<percentage of ownership of the grantor reserved>",\n                "MI Grantee": "<percentage of ownership of the grantee received>",\n            },\n            #...if there are more, add them here\n        ]\n        "final_ownership": [\n            {\n                "name": "<owner_name>",\n                "final_percentage": "<final_percentage>",\n                "recording_date": "<Recording Date of transaction>",\n                "Rec. No.": "<Transaction id>",\n            }\n            #...if there are more owners, add them here\n        ].\n        "analysis_confidence": "high/medium/low",\n        "analysis_notes": "<detailed explanation of the ownership tracking and calculation process>"\n    }\n\n    Example Output:\n    {\n        "chain_of_title": [\n            {\n                "grantor": "WILLIAM HEISER",\n                "grantee": "",\n                "Rec. No.": "1650511",\n                "recording_date": "09/26/1974",\n                "MI Grantor": "100",\n                "MI Grantee": "",\n            },\n            {\n                "grantor": "WILLIAM HEISER",\n                "grantee": "BOYLE KATHY HEISER",\n                "Rec. No.": "1650512",\n                "recording_date": "09/26/1975",\n                "MI Grantor": "87.50",\n                "MI Grantee": "12.50",\n            },\n            {\n                "grantor": "WILLIAM HEISER",\n                "grantee": "HEISER MARC WILLIAM",\n                "Rec. No.": "1650512",\n                "recording_date": "09/26/1975",\n                "MI Grantor": "0",\n                "MI Grantee": "87.50",\n            }\n            #...if there are more, add them here\n        ]\n        "final_ownership": [\n            {\n                "name": "HEISER MARC WILLIAM",\n                "final_percentage": "87.50",\n                "Rec. No.": "1650512",\n                "recording_date": "09/26/1975",\n            },\n            {\n                "name": "BOYLE KATHY HEISER",\n                "final_percentage": "12.50",\n                "Rec. No.": "1650512",\n                "recording_date": "09/26/1975",\n            },\n        ],\n        "analysis_confidence": "high",\n        "analysis_notes": "the ownership changes are straightforward, and the ownership percentages are calculated correctly, with some note on transaction 1650512,,,,"\n    }\n\n    CHAIN OF TITLE RULES:\n    - if multpile grantees found in the same valid transaction, put separate object for each grantee UNLESS grantees join as tenants in common / joint tenants\n    - Ensure MI Grantor and MI Grantee calculated correctly\n\n\n    CRITICAL CALCULATION REQUIREMENTS:\n    1. Process transactions in exact chronological order\n    2. Ensure mathematical accuracy in all percentage calculations\n    3. Account for all ownership transfers and reservations\n    4. Validate that total ownership percentages equal the initial amount\n    5. Handle edge cases like self-conveyances, partial interests, and complex ownership structures\n    6. Provide clear documentation of how final percentages were derived')], role='user')]
+[Content(
+  parts=[
+    Part(
+      text="""Analyze the complete chain of title for a mineral property , Track the ownership changes and calculate the final ownership percentages.
+
+    TARGET PROPERTY:
+    - Township: 9N
+    - Range: 60W
+    - Section: 28
+    - Aliquot: SW
+
+    INITIAL OWNERSHIP: 100.0% (assumed starting ownership)
+
+    CHRONOLOGICAL TRANSACTION CHAIN:
+    
+=== TRANSACTION id 2983297 ===
+Recording Date: 08/30/2002 03:12 PM
+Document Date: 2002-08-21
+Document Type: Personal Representative's Deed
+Property Match: True
+Conveys Interest: True
+
+Grantor: Dennis L. Timmerman as Personal Representative of the Estate of Helen A. Timmerman, deceased
+Interest Conveyed: 100.0%
+Interest Reserved: 0%
+
+Grantees:
+  - TIMMERMAN DENNIS L: 50.0%
+  - TIMMERMAN DAVID M: 50.0%
+
+Total Interest Conveyed: 100.0%
+Final Grantor Owner Percentage: 0.0%
+
+Analysis Notes Transaction id 2983297: The document is a Personal Representative's Deed from the Estate of Helen A. Timmerman, conveying all of the estate's interest in the target property. The legal description is an exact match for the target property. The interest is conveyed to two grantees, Dennis L. Timmerman and David M. Timmerman, who match the expected grantees. As the division of interest is not specified, it is assumed to be an equal 50/50 split.
+
+Special Conditions: Subject to covenants, rights-of-way, easements, reservations, and restrictions of record; easements and encroachments not shown by the public records; and general property taxes for the year 2002.
+
+Conveyance Language: Grantor does hereby convey, assign, transfer, and set over unto said Grantees ... Any and all interest of Helen A. Timmerman, Deceased, in and to the real property...
+
+=== TRANSACTION id 2983299 ===
+Recording Date: 08/30/2002 03:12 PM
+Document Date: 2002-08-20
+Document Type: SPECIAL WARRANTY DEED
+Property Match: True
+Conveys Interest: True
+
+Grantor: David M. Timmerman
+Interest Conveyed: 50.0%
+Interest Reserved: 0%
+
+Grantees:
+  - TIMMERMAN DAVID M: 0%
+  - VERKLER JOANN: 0%
+  - BOWMAN CINDY L: 0%
+
+Total Interest Conveyed: 50.0%
+Final Grantor Owner Percentage: 50.0%
+
+Analysis Notes Transaction id 2983299: The document is a Special Warranty Deed that perfectly matches the target property. The grantor conveys 'any and all' of his interest (assumed to be 50.0%) to a group including himself, creating a joint tenancy. This is treated as a self-conveyance to change the form of title. Per specific instructions for self-conveyances, the grantor's final ownership percentage remains unchanged, and the interest received by the grantees is recorded as '0' for tracking purposes, even though they are taking title as joint tenants.
+
+Special Conditions: Grantees take title not in tenancy in common, but in joint tenancy with right of survivorship.
+
+Conveyance Language: Any and all interest of the Grantor...has granted, bargained, and conveyed...and by these presents does grant, bargain, convey and confirm...
+
+=== TRANSACTION id 2983298 ===
+Recording Date: 08/30/2002 03:12 PM
+Document Date: 2002-08-21
+Document Type: Special Warranty Deed
+Property Match: True
+Conveys Interest: True
+
+Grantor: Dennis L. Timmerman
+Interest Conveyed: 50.0%
+Interest Reserved: 0%
+
+Grantees:
+  - TIMMERMAN DENNIS L: 12.5%
+  - TIMMERMAN BONNIE LEE: 12.5%
+  - TIMMERMAN STACEY LYNN: 12.5%
+  - JORDAN DARCEY LAYNE: 12.5%
+
+Total Interest Conveyed: 50.0%
+Final Grantor Owner Percentage: 0.0%
+
+Analysis Notes Transaction id 2983298: The document is a Special Warranty Deed that exactly matches the target property (SW/4, Section 28, T9N, R60W). The grantor conveys 'Any and all' of his interest, which is calculated as 100% of his assumed 50% ownership. The conveyance is made to four individuals, including the grantor himself, as joint tenants with right of survivorship. Because the grantor's sole ownership is terminated and replaced by a shared joint tenancy, his final individual ownership is calculated as 0. The total 50% interest is conveyed to the four grantees, who each receive an undivided 1/4 share (12.5% of the total property interest).
+
+Special Conditions: Grantees take title not in tenancy in common, but in joint tenancy with a right of survivorship. This deed is made and given as a gift with no consideration and therefore no documentary fee is required.
+
+Conveyance Language: does grant, bargain, convey and confirm unto the Grantees ... Any and all interest of the Grantor in and to the Southwest Quarter...
+
+=== TRANSACTION id 4947952 ===
+Recording Date: 03/06/2024 03:22 PM
+Document Date: 2024-03-04
+Document Type: Mineral and Royalty Deed
+Property Match: True
+Conveys Interest: True
+
+Grantor: Stacey Lynn Getting, f/k/a Stacey Lynn Timmerman
+Interest Conveyed: 6.25%
+Interest Reserved: 0%
+
+Grantees:
+  - PETRAM GROUP LLC: 6.25%
+
+Total Interest Conveyed: 6.25%
+Final Grantor Owner Percentage: 0.0%
+
+Analysis Notes Transaction id 4947952: The document is a Mineral and Royalty Deed that perfectly matches the target property. The grantor conveys 100% of their interest in oil, gas, and hydrocarbons. Based on the assumed grantor ownership of 6.25%, the entire 6.25% interest is transferred to the expected grantee, The Petram Group, LLC, leaving the grantor with 0% mineral interest in the specified lands. The deed contains a 'no surface occupancy' clause and reserves solid minerals and surface rights to the grantor.
+
+Special Conditions: This is a 'NO SURFACE OCCUPANCY' mineral and royalty deed. Grantor retains surface rights and full executive authority. The conveyance specifically excludes solid mineral estates such as jade, coal, iron, gravel, sand, gold, silver, copper, and fissionable materials.
+
+Conveyance Language: THAT Stacey Lynn Getting... does hereby grant, bargain, sell, convey, transfer, assign, and deliver unto The Petram Group, LLC... ALL right, title and interest in and to all of the oil, gas, coalbed methane and any and all other hydrocarbons... It is the intent of Grantors to sell 100.00% of oil, gas, coalbed methane and any and all other hydrocarbons in the above described section or sections...
+
+=== TRANSACTION id 4949176 ===
+Recording Date: 03/13/2024 04:03 PM
+Document Date: 2024-03-08
+Document Type: Mineral and Royalty Deed
+Property Match: True
+Conveys Interest: False
+
+Grantor: Dennis L. Timmerman and Bonnie Lee Timmerman
+Interest Conveyed: 0.0%
+Interest Reserved: None%
+
+Grantees:
+  - PETRAM GROUP LLC: 0.0%
+
+Total Interest Conveyed: 0.0%
+Final Grantor Owner Percentage: 0.0%
+
+Analysis Notes Transaction id 4949176: The document is a Mineral and Royalty Deed that perfectly matches the target property. It states the intent to convey 100% of the Grantor's interest in oil, gas, coalbed methane, and other hydrocarbons. Based on the provided ASSUMED_GRANTOR_OWNER_MI_PERCENTAGE of 0.0, the calculated interest conveyed is 0.0% (100% of 0.0). Following the analysis instructions, since the interest conveyed is not greater than zero, 'conveys_interest' is set to false. The deed contains significant reservations, including a 'NO SURFACE OCCUPANCY' clause, reservation of all surface rights, and reservation of all solid mineral estates.
+
+Special Conditions: NO SURFACE OCCUPANCY. Grantor transfers no interest in surface rights and maintains full executive authority for surface use. The conveyance specifically excludes any and all solid mineral estates. Grantee shall not have any access to the surface of the property.
+
+Conveyance Language: does hereby grant, bargain, sell, convey, transfer, assign, and deliver unto The Petram Group, LLC... ALL right, title and interest in and to all of the oil, gas, coalbed methane and any and all other hydrocarbons... It is the intent of Grantors to sell 100.00% of oil, gas, coalbed methane and any and all other hydrocarbons...
+
+=== TRANSACTION id 4949175 ===
+Recording Date: 03/13/2024 04:02 PM
+Document Date: 2024-03-08
+Document Type: Mineral and Royalty Deed
+Property Match: True
+Conveys Interest: True
+
+Grantor: Darcey Layne Timmerman, f/k/a Darcey Layne Jordan
+Interest Conveyed: 6.25%
+Interest Reserved: 0%
+
+Grantees:
+  - PETRAM GROUP LLC: 6.25%
+
+Total Interest Conveyed: 6.25%
+Final Grantor Owner Percentage: 0.0%
+
+Analysis Notes Transaction id 4949175: The document is a Mineral and Royalty Deed that clearly conveys interest in the target property. The legal description is an exact match. The grantor intends to sell '100.00%' of their oil, gas, and hydrocarbon interest. Based on the assumed grantor ownership of 6.25%, the entire 6.25% interest is conveyed to the grantee, leaving the grantor with 0% of the oil, gas, and hydrocarbon estate. The conveyance is subject to significant reservations, including all surface rights, executive rights, solid minerals, and a 'No Surface Occupancy' clause.
+
+Special Conditions: Grantor transfers no interest in the surface rights and maintains full executive authority. Conveyance specifically excludes all solid mineral estates. The deed is a 'NO SURFACE OCCUPANCY' deed, meaning the Grantee shall not have any access to the surface of the property.
+
+Conveyance Language: It is the intent of Grantors to sell 100.00% of oil, gas, coalbed methane and any and all other hydrocarbons in the above described section or sections...
+
+
+    END OF CHRONOLOGICAL TRANSACTION CHAIN
+
+    ANALYSIS INSTRUCTIONS:
+    1. Process each transaction in chronological order (already sorted by recording date)
+    2. For each transaction that matches the target property:
+        - Track how ownership changes from grantor to grantees
+        - Account for any reservations by the grantor
+        - Handle multiple grantees and their respective percentages
+        - Consider special conditions  or limitations
+    3. 3. Use the analysis notes in "Analysis Notes Transaction","Special Conditions", And "Conveyance Language" as second source to understand the transaction calculation and help analyze the ownership changes  
+    4. Calculate the cumulative effect of all transactions
+    5. Track the ownership changes in the Chain of Title
+    6. Determine the final ownership percentages for all current owners
+    7. Validate calculations (total should equal initial ownership unless there are errors)
+
+    CALCULATION RULES:
+    - For each valid conveyance:
+        * Reduce grantor's ownership by interest_conveyed
+        * Add interest_received to each grantee
+        * Account for any interest_reserved by grantor
+    - Track ownership changes through the entire chain
+    - Handle complex scenarios like partial interests, joint ownership, etc.
+
+
+    IMPORTANT CONSIDERATIONS:
+    - Only process transactions where property_match = true
+    - note that transactions came from AI analysis, so it might have some errors, so you need to check the "Analysis Notes Transaction" as supplementary source
+    - Pay attention to reservation language that might affect calculations
+    - Handle cases where : 
+        * the same person appears as both grantor and grantee in different transactions
+        * grantee or grantor is join as tenants in common / joint tenants
+    - Account for fractional interests and ensure percentages are accurate
+    - Label the unknown owners as "Unknown Owner"
+    - Note any discrepancies or calculation errors
+
+    Output Format:
+    {
+        "chain_of_title": [
+            // initial Chain of Title
+            {
+                "grantor": "<Grantor>",
+                "grantee": "<should be empty>",
+                "Rec. No.": "<Transaction id>",
+                "MI Grantor": "<percentage of ownership of the grantor(initial ownership)>",
+                "recording_date": "<Recording Date of transaction>",
+                "MI Grantee": "<should be empty>",
+            },
+            // ownership changes in the Chain of Title
+            {
+                "grantor": "<Grantor>",
+                "grantee": "<Grantee1>",
+                "Rec. No.": "<Transaction id>",
+                "recording_date": "<Recording Date of transaction>",
+                "MI Grantor": "<percentage of ownership of the grantor reserved>",
+                "MI Grantee": "<percentage of ownership of the grantee received>",
+            },
+            #...if there are more, add them here
+        ]
+        "final_ownership": [
+            {
+                "name": "<owner_name>",
+                "final_percentage": "<final_percentage>",
+                "recording_date": "<Recording Date of transaction>",
+                "Rec. No.": "<Transaction id>",
+            }
+            #...if there are more owners, add them here
+        ].
+        "analysis_confidence": "high/medium/low",
+        "analysis_notes": "<detailed explanation of the ownership tracking and calculation process>",
+        "discrepancies": "<any issues found>"
+    }
+
+    Example Output:
+    {
+        "chain_of_title": [
+            {
+                "grantor": "WILLIAM HEISER",
+                "grantee": "",
+                "Rec. No.": "1650511",
+                "recording_date": "09/26/1974",
+                "MI Grantor": "100",
+                "MI Grantee": "",
+            },
+            {
+                "grantor": "WILLIAM HEISER",
+                "grantee": "BOYLE KATHY HEISER",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+                "MI Grantor": "87.50",
+                "MI Grantee": "12.50",
+            },
+            {
+                "grantor": "WILLIAM HEISER",
+                "grantee": "HEISER MARC WILLIAM",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+                "MI Grantor": "0",
+                "MI Grantee": "87.50",
+            }
+            #...if there are more, add them here
+        ]
+        "final_ownership": [
+            {
+                "name": "HEISER MARC WILLIAM",
+                "final_percentage": "87.50",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+            },
+            {
+                "name": "BOYLE KATHY HEISER",
+                "final_percentage": "12.50",
+                "Rec. No.": "1650512",
+                "recording_date": "09/26/1975",
+            },
+        ],
+        "analysis_confidence": "high",
+        "analysis_notes": "the ownership changes are straightforward, and the ownership percentages are calculated correctly, with some note on transaction 1650512,,,,"
+    }
+
+    CHAIN OF TITLE RULES:
+    - if multpile grantees found in the same valid transaction, put separate object for each grantee UNLESS grantees join as tenants in common / joint tenants
+    - Ensure MI Grantor and MI Grantee calculated correctly
+
+
+    CRITICAL CALCULATION REQUIREMENTS:
+    1. Process transactions in exact chronological order
+    2. Ensure mathematical accuracy in all percentage calculations
+    3. Account for all ownership transfers and reservations
+    4. Validate that total ownership percentages equal the initial amount
+    5. Handle edge cases like self-conveyances, partial interests, and complex ownership structures
+    6. Provide clear documentation of how final percentages were derived"""
+    ),
+  ],
+  role='user'
+)]

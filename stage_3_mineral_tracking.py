@@ -265,7 +265,7 @@ class ChainOfTitleEntry:
 class MineralInterestTracker:
     """Tracks mineral interest ownership changes through time."""
     
-    def __init__(self, api_key: Optional[str] = None, jsessionid: Optional[str] = None, regenerate_only: bool = False):
+    def __init__(self, api_key: Optional[str] = None, jsessionid: Optional[str] = None, regenerate_only: bool = False, output_dir: Optional[Path] = None):
         """
         Initialize the tracker.
         
@@ -273,10 +273,12 @@ class MineralInterestTracker:
             api_key: Google AI API key
             jsessionid: Weld County session ID
             regenerate_only: If True, only regenerate final outputs using existing PDFs and analysis files
+            output_dir: Output directory for results (used for saving prompts)
         """
         self.api_key = api_key or os.getenv("GOOGLE_AI_API_KEY")
         self.jsessionid = jsessionid or os.getenv("WELD_JSESSIONID")
         self.regenerate_only = regenerate_only
+        self.output_dir = output_dir
         
         if not self.api_key:
             raise ValueError("Google AI API key is required. Set GOOGLE_AI_API_KEY environment variable.")
@@ -284,7 +286,9 @@ class MineralInterestTracker:
             raise ValueError("Weld County session ID is required. Set WELD_JSESSIONID environment variable.")
         
         self.searcher = WeldCountySearcher(self.jsessionid)
-        self.ocr_engine = create_gemini_ocr_engine(self.api_key, model="gemini-2.5-flash")
+        # Pass output directory to OCR engine for prompt saving
+        prompt_save_dir = str(output_dir) if output_dir else None
+        self.ocr_engine = create_gemini_ocr_engine(self.api_key, model="gemini-2.5-flash", prompt_save_dir=prompt_save_dir)
         
         # Chain of title tracking
         self.chain_of_title: List[ChainOfTitleEntry] = []
@@ -1122,11 +1126,15 @@ class MineralInterestTracker:
                 generation_conveyances = []
                 generation_grantees = {}  # Track grantees found in this generation: {name: max_percentage}
                 
+                # Use consistent start date for ALL grantors in this generation
+                generation_start_date = latest_recording_date
+                generation_latest_date = latest_recording_date  # Track latest date found in this generation
+                
                 for grantor_name in grantors_to_process:
                     # Skip if already processed
                     if grantor_name in processed_grantors:
                         continue
-                    
+
                     processed_grantors.add(grantor_name)
                     current_mi = grantor_percentages.get(grantor_name, 0.0)
                     
@@ -1139,7 +1147,7 @@ class MineralInterestTracker:
                     
                     # Clean the name for search
                     search_name = clean_name_for_search(grantor_name)
-                    start_date = latest_recording_date  # Use progressive date
+                    start_date = generation_start_date  # Use consistent date for all grantors in this generation
                     
                     # Extract just the date part for search API (MM/DD/YYYY format)
                     # start_date might be in full datetime format from recording_date_full
@@ -1241,8 +1249,6 @@ class MineralInterestTracker:
                         logger.info(f"✅ Batch processing complete for {grantor_name}. Final MI: {current_mi:.2f}%")
                         
                         # Process each conveyance for chain of title (already chronologically ordered)
-                        generation_latest_date = latest_recording_date  # Track latest date in this generation
-                        
                         for conveyance in conveyances:
                             # Add to chain of title with recording date for sorting
                             self.add_conveyance_entry(conveyance, current_mi, generation, grantor_target_property)
@@ -1252,7 +1258,7 @@ class MineralInterestTracker:
                             if instrument_number:
                                 processed_documents.add(instrument_number)
                             
-                            # Update latest recording date for next generation (use full datetime for better precision)
+                            # Update generation's latest recording date (use full datetime for better precision)
                             recording_date_full = conveyance.get("recording_date_full", "")
                             recording_date = conveyance.get("recording_date", "")
                             
@@ -1267,7 +1273,7 @@ class MineralInterestTracker:
                                     except:
                                         current_date = datetime.strptime(best_date_str, "%m/%d/%Y")
                                     
-                                    # Parse latest date (could be in either format)
+                                    # Parse generation latest date (could be in either format)
                                     if generation_latest_date:
                                         try:
                                             latest_date = datetime.strptime(generation_latest_date, "%m/%d/%Y %I:%M %p")
@@ -1318,11 +1324,6 @@ class MineralInterestTracker:
                                                     logger.debug(f"Collecting grantee for next generation: {clean_grantee_name} ({actual_grantee_percent:.2f}%)")
                                                 
                                                 logger.info(f"  📊 Added final owner: {grantee_name} ({actual_grantee_percent:.2f}% of total property)")
-                        
-                        # Update latest recording date for next generation search
-                        if generation_latest_date != latest_recording_date:
-                            logger.info(f"📅 Updated latest recording date: {latest_recording_date} → {generation_latest_date}")
-                            latest_recording_date = generation_latest_date
                     
                     # Save search results for this grantor
                     results_file = owner_dir / f"{grantor_name.replace(' ', '_')}_search_results.json"
@@ -1355,6 +1356,11 @@ class MineralInterestTracker:
                 
                 # Remove duplicates from next generation grantors (just in case)
                 next_generation_grantors = list(dict.fromkeys(next_generation_grantors))
+                
+                # Update latest recording date for next generation search (after all grantors processed)
+                if generation_latest_date != latest_recording_date:
+                    logger.info(f"📅 Updated latest recording date: {latest_recording_date} → {generation_latest_date}")
+                    latest_recording_date = generation_latest_date
                 
                 if generation_grantees:
                     logger.info(f"📊 Generation {generation} Summary:")
@@ -1700,6 +1706,11 @@ class MineralInterestTracker:
             property_output_dir = base_output_dir / f"PROPERTY_{prop_idx}_{reception_number}"
             
             try:
+                # Update the tracker's output directory for this property
+                self.output_dir = property_output_dir
+                prompt_save_dir = str(property_output_dir)
+                self.ocr_engine = create_gemini_ocr_engine(self.api_key, model="gemini-2.5-flash", prompt_save_dir=prompt_save_dir)
+                
                 # Track this individual property
                 property_results = self.track_mineral_interests(property_data, property_output_dir)
                 
@@ -2509,8 +2520,9 @@ def main():
         # Load initial data (handles both CSV and JSON formats)
         properties_data = load_initial_data(Path(args.input_file))
         
-        # Create tracker with regenerate flag
-        tracker = MineralInterestTracker(args.api_key, args.jsessionid, args.regenerate_only)
+        # Create tracker with regenerate flag and output directory
+        output_path = Path(args.output_dir)
+        tracker = MineralInterestTracker(args.api_key, args.jsessionid, args.regenerate_only, output_path)
         
         if args.regenerate_only:
             print(f"\n🔄 REGENERATE MODE: Using existing files to regenerate final outputs")

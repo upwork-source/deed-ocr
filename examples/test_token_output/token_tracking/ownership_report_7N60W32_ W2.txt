@@ -1,0 +1,23 @@
+OWNERSHIP REPORT FOR ALL PROPERTIES
+============================================================
+
+CURRENT OWNERSHIP SUMMARY:
+Total Percentage: 100.00%
+------------------------------
+HEISER WILLIAM: 25.00%
+JONES MARY: 25.00%
+SMITH ROBERT: 30.00%
+SMITH SUSAN: 20.00%
+
+LIVING TOKENS (4):
+------------------------------
+Token de4cd69b: "HEISER WILLIAM"/"7N60W32: W2"/"25.00%"
+Token 356a2fc0: "HEISER WILLIAM"/"7N60W32: W2"/"25.00%"---"JONES MARY"/"7N60W32: W2"/"25.00%"
+Token fbe72494: "HEISER WILLIAM"/"7N60W32: W2"/"25.00%"---"SMITH JOHN"/"7N60W32: W2"/"0.00%"---"SMITH ROBERT"/"7N60W32: W2"/"30.00%"
+Token 20e7be0b: "HEISER WILLIAM"/"7N60W32: W2"/"25.00%"---"SMITH JOHN"/"7N60W32: W2"/"0.00%"---"SMITH SUSAN"/"7N60W32: W2"/"20.00%"
+
+VALIDATION:
+Expected Total: 100.00%
+Actual Total: 100.00%
+Difference: 0.00%
+Status: VALID

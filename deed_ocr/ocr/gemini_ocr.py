@@ -25,7 +25,7 @@ class GeminiOCRError(Exception):
 class GeminiOCREngine:
     """OCR Engine using Google Gemini AI for deed document processing."""
     
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0):
+    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0, prompt_save_dir: str = None):
         """
         Initialize Gemini OCR Engine.
         
@@ -34,11 +34,13 @@ class GeminiOCREngine:
             model: Gemini model to use
             max_retries: Maximum number of retries for failed operations
             retry_delay: Delay between retries in seconds
+            prompt_save_dir: Directory to save prompts and responses (optional)
         """
         self.api_key = api_key
         self.model = model
         self.max_retries = max_retries
         self.retry_delay = retry_delay
+        self.prompt_save_dir = prompt_save_dir
         
         try:
             self.client = genai.Client(api_key=api_key)
@@ -134,13 +136,91 @@ class GeminiOCREngine:
         
         raise last_error
     
-    def _safe_generate_content(self, contents, config):
+    def _save_prompt_and_response(self, contents, response, operation_name: str, document_id: str = None):
+        """
+        Save prompt and response to text files if prompt_save_dir is set.
+        
+        Args:
+            contents: Content sent to Gemini
+            response: Response from Gemini
+            operation_name: Name of the operation (e.g., 'analyze_mineral_conveyance')
+            document_id: Optional document identifier for unique filenames
+        """
+        if not self.prompt_save_dir:
+            return
+        
+        try:
+            import os
+            from datetime import datetime
+            
+            # Create prompts directory if it doesn't exist
+            prompts_dir = os.path.join(self.prompt_save_dir, "gemini_prompts")
+            os.makedirs(prompts_dir, exist_ok=True)
+            
+            # Generate unique filename
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            doc_suffix = f"_{document_id}" if document_id else ""
+            base_filename = f"{operation_name}{doc_suffix}_{timestamp}"
+            
+            # Save prompt
+            prompt_file = os.path.join(prompts_dir, f"{base_filename}_prompt.txt")
+            with open(prompt_file, 'w', encoding='utf-8') as f:
+                f.write(f"=== GEMINI API PROMPT ===\n")
+                f.write(f"Operation: {operation_name}\n")
+                f.write(f"Timestamp: {datetime.now().isoformat()}\n")
+                f.write(f"Model: {self.model}\n")
+                if document_id:
+                    f.write(f"Document ID: {document_id}\n")
+                f.write(f"\n=== CONTENT ===\n")
+                
+                for i, content in enumerate(contents):
+                    f.write(f"\n--- Content {i+1} ---\n")
+                    f.write(f"Role: {content.role}\n")
+                    for j, part in enumerate(content.parts):
+                        f.write(f"\nPart {j+1}:\n")
+                        if hasattr(part, 'text') and part.text:
+                            f.write(part.text)
+                        elif hasattr(part, 'data'):
+                            f.write(f"[Binary data - {len(part.data)} bytes]")
+                        else:
+                            f.write(f"[Part type: {type(part)}]")
+            
+            # Save response
+            response_file = os.path.join(prompts_dir, f"{base_filename}_response.txt")
+            with open(response_file, 'w', encoding='utf-8') as f:
+                f.write(f"=== GEMINI API RESPONSE ===\n")
+                f.write(f"Operation: {operation_name}\n")
+                f.write(f"Timestamp: {datetime.now().isoformat()}\n")
+                f.write(f"Model: {self.model}\n")
+                if document_id:
+                    f.write(f"Document ID: {document_id}\n")
+                f.write(f"\n=== RESPONSE TEXT ===\n")
+                if hasattr(response, 'text'):
+                    f.write(response.text)
+                else:
+                    f.write(str(response))
+                
+                # Save token usage if available
+                if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                    f.write(f"\n\n=== TOKEN USAGE ===\n")
+                    f.write(f"Input tokens: {response.usage_metadata.prompt_token_count}\n")
+                    f.write(f"Output tokens: {response.usage_metadata.candidates_token_count}\n")
+                    f.write(f"Total tokens: {response.usage_metadata.total_token_count}\n")
+            
+            logger.info(f"Saved Gemini prompt and response: {base_filename}")
+            
+        except Exception as e:
+            logger.warning(f"Failed to save prompt and response for {operation_name}: {e}")
+    
+    def _safe_generate_content(self, contents, config, operation_name: str = "unknown", document_id: str = None):
         """
         Safely generate content with proper error handling.
         
         Args:
             contents: Content to send to Gemini
             config: Generation configuration
+            operation_name: Name of the operation for logging
+            document_id: Optional document identifier
             
         Returns:
             Generated response
@@ -151,6 +231,10 @@ class GeminiOCREngine:
                 contents=contents,
                 config=config,
             )
+            
+            # Save prompt and response if directory is set
+            self._save_prompt_and_response(contents, response, operation_name, document_id)
+            
             return response
         except Exception as e:
             error_info = self._handle_api_error(e, "generate_content")
@@ -1223,7 +1307,11 @@ LANGUAGE DETECTION RULES:
                 response_mime_type="application/json",
             )
             
-            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config,"gemini-2.5-pro")
+            # Extract document ID from PDF path for logging
+            import os
+            document_id = os.path.splitext(os.path.basename(pdf_path))[0]
+            
+            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro", "analyze_mineral_conveyance", document_id)
             logger.info(f"expected grantees: {expected_grantees_text}")
             # Log token usage
             token_usage = {}
@@ -1270,7 +1358,7 @@ LANGUAGE DETECTION RULES:
             logger.error(f"Unexpected error in analyze_mineral_conveyance: {str(e)}")
             raise GeminiOCRError(f"Failed to analyze mineral conveyance: {str(e)}", error_info["error_type"], e)
 
-    def _safe_generate_content_with_model(self, contents, config, model_name):
+    def _safe_generate_content_with_model(self, contents, config, model_name, operation_name: str = "unknown", document_id: str = None):
         """
         Safely generate content with a specific model and proper error handling.
         
@@ -1278,6 +1366,8 @@ LANGUAGE DETECTION RULES:
             contents: Content to send to Gemini
             config: Generation configuration
             model_name: Specific model to use for this request
+            operation_name: Name of the operation for logging
+            document_id: Optional document identifier
             
         Returns:
             Generated response
@@ -1288,6 +1378,10 @@ LANGUAGE DETECTION RULES:
                 contents=contents,
                 config=config,
             )
+            
+            # Save prompt and response if directory is set
+            self._save_prompt_and_response(contents, response, f"{operation_name}_{model_name}", document_id)
+            
             return response
         except Exception as e:
             error_info = self._handle_api_error(e, "generate_content_with_model")
@@ -1449,12 +1543,20 @@ CRITICAL CALCULATION REQUIREMENTS:
             generate_content_config = types.GenerateContentConfig(
                 response_mime_type="application/json",
             )
-            
-            #save the contents to a file
             with open("contents.txt", "w") as f:
-                f.write(str(contents))
+                for i, content in enumerate(contents):
+                        f.write(f"\n--- Content {i+1} ---\n")
+                        f.write(f"Role: {content.role}\n")
+                        for j, part in enumerate(content.parts):
+                            f.write(f"\nPart {j+1}:\n")
+                            if hasattr(part, 'text') and part.text:
+                                f.write(part.text)
+                            elif hasattr(part, 'data'):
+                                f.write(f"[Binary data - {len(part.data)} bytes]")
+                            else:
+                                f.write(f"[Part type: {type(part)}]")
             
-            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro")
+            response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro", "deduce_final_ownership_csv")
             
             # Log token usage
             token_usage = {}
@@ -1703,11 +1805,7 @@ CRITICAL CALCULATION REQUIREMENTS:
                     response_mime_type="application/json",
                 )
                 
-                #save the contents to a file
-                with open("contents.txt", "w") as f:
-                    f.write(str(contents))
-                
-                response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro")
+                response = self._retry_operation(self._safe_generate_content_with_model, contents, generate_content_config, "gemini-2.5-pro", "deduce_final_ownership_csv")
                 
                 # Log token usage
                 token_usage = {}
@@ -1754,7 +1852,7 @@ CRITICAL CALCULATION REQUIREMENTS:
                 logger.error(f"Unexpected error in deduce_final_ownership: {str(e)}")
                 raise GeminiOCRError(f"Failed to deduce final ownership: {str(e)}", error_info["error_type"], e)
 
-def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0) -> GeminiOCREngine:
+def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0, prompt_save_dir: str = None) -> GeminiOCREngine:
     """
     Factory function to create Gemini OCR Engine.
     
@@ -1763,6 +1861,7 @@ def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini
         model: Gemini model to use (default: gemini-2.5-flash)
         max_retries: Maximum number of retries for failed operations
         retry_delay: Delay between retries in seconds
+        prompt_save_dir: Directory to save prompts and responses (optional)
         
     Returns:
         Configured GeminiOCREngine instance
@@ -1775,4 +1874,4 @@ def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini
     if not api_key:
         raise ValueError("Google AI API key is required. Set GOOGLE_AI_API_KEY environment variable or pass api_key parameter.")
         
-    return GeminiOCREngine(api_key=api_key, model=model, max_retries=max_retries, retry_delay=retry_delay) 
+    return GeminiOCREngine(api_key=api_key, model=model, max_retries=max_retries, retry_delay=retry_delay, prompt_save_dir=prompt_save_dir) 
