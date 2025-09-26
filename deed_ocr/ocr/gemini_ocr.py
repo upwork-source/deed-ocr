@@ -127,7 +127,7 @@ class GeminiOCREngine:
                 error_info = self._handle_api_error(e, operation_func.__name__)
                 
                 if attempt < self.max_retries and error_info["retry_recommended"]:
-                    delay = self.retry_delay * (2 ** attempt)  # Exponential backoff
+                    delay = self.retry_delay * (4 ** attempt)  # Exponential backoff
                     logger.warning(f"Gemini API attempt {attempt + 1} failed: {error_info['error_message']}. "
                                  f"Retrying in {delay} seconds...")
                     time.sleep(delay)
@@ -1852,7 +1852,7 @@ CRITICAL CALCULATION REQUIREMENTS:
                 logger.error(f"Unexpected error in deduce_final_ownership: {str(e)}")
                 raise GeminiOCRError(f"Failed to deduce final ownership: {str(e)}", error_info["error_type"], e)
 
-def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 3, retry_delay: float = 2.0, prompt_save_dir: str = None) -> GeminiOCREngine:
+def create_gemini_ocr_engine(api_key: Optional[str] = None, model: str = "gemini-2.5-flash", max_retries: int = 5, retry_delay: float = 10.0, prompt_save_dir: str = None) -> GeminiOCREngine:
     """
     Factory function to create Gemini OCR Engine.
     
