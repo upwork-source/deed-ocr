@@ -13,17 +13,17 @@ def export_weld_results_to_excel(results: List[Dict[str, Any]],
     
     This function converts JSON search results to Excel format matching the 
     "weld county search.csv" template structure:
-    - Grantors: Individual grantor name (one per row)
+    - Grantors: All grantor names combined in one cell (semicolon-separated)
     - Rec. No: Recording/Instrument number
-    - Grantees: Individual grantee name (one per row)
+    - Grantees: All grantee names combined in one cell (semicolon-separated)
     - Type of Instrument: Document type
     - Legal Descriptions: Legal description text
     - MI% Grantee: Empty (for manual entry)
     - MI% Grantor: Empty (for manual entry)
     - Examiner Notes: Notes field
     
-    Creates separate rows for each grantor-grantee combination, with other
-    columns duplicated for each row.
+    Creates one row per search result with all grantors and grantees
+    combined in their respective columns.
     
     Args:
         results: List of dictionaries from Weld County search
@@ -78,26 +78,28 @@ def export_weld_results_to_excel(results: List[Dict[str, Any]],
             if not grantees:
                 grantees = [""]
             
-            # Create a row for each grantor-grantee combination
-            for grantor in grantors:
-                for grantee in grantees:
-                    # Build row data
-                    row_data = {
-                        "Grantors": grantor,
-                        "Rec. No": result.get('instrument_number', ''),
-                        "Grantees": grantee,
-                        "Type of Instrument": result.get('document_type', ''),
-                        "Legal Descriptions": result.get('legal_description', ''),
-                        "MI% Grantee": "",  # Empty for manual entry
-                        "MI% Grantor": "",  # Empty for manual entry
-                        "Examiner Notes": result.get('notes', '')
-                    }
-                    
-                    # Add download link if requested
-                    if include_download_links:
-                        row_data["Download Link"] = result.get('download_link', '')
-                    
-                    excel_data.append(row_data)
+            # Create one row with all grantors and grantees combined
+            # Join multiple grantors/grantees with semicolon separator
+            combined_grantors = "\n".join(grantors) if grantors != [""] else ""
+            combined_grantees = "\n".join(grantees) if grantees != [""] else ""
+            
+            # Build row data
+            row_data = {
+                "Grantors": combined_grantors,
+                "Rec. No": result.get('instrument_number', ''),
+                "Grantees": combined_grantees,
+                "Type of Instrument": result.get('document_type', ''),
+                "Legal Descriptions": result.get('legal_description', ''),
+                "MI% Grantee": "",  # Empty for manual entry
+                "MI% Grantor": "",  # Empty for manual entry
+                "Examiner Notes": result.get('notes', '')
+            }
+            
+            # Add download link if requested
+            if include_download_links:
+                row_data["Download Link"] = result.get('download_link', '')
+            
+            excel_data.append(row_data)
         
         # Create DataFrame
         df = pd.DataFrame(excel_data)
@@ -193,22 +195,24 @@ def export_csv_format(results: List[Dict[str, Any]],
             if not grantees:
                 grantees = [""]
             
-            # Create a row for each grantor-grantee combination
-            for grantor in grantors:
-                for grantee in grantees:
-                    # Build row data
-                    row_data = {
-                        "Grantors": grantor,
-                        "Rec. No": result.get('instrument_number', ''),
-                        "Grantees": grantee,
-                        "Type of Instrument": result.get('document_type', ''),
-                        "Legal Descriptions": result.get('legal_description', ''),
-                        "MI% Grantee": "",  # Empty for manual entry
-                        "MI% Grantor": "",  # Empty for manual entry
-                        "Examiner Notes": result.get('notes', '')
-                    }
-                    
-                    excel_data.append(row_data)
+            # Create one row with all grantors and grantees combined
+            # Join multiple grantors/grantees with semicolon separator
+            combined_grantors = "\n".join(grantors) if grantors != [""] else ""
+            combined_grantees = "\n".join(grantees) if grantees != [""] else ""
+            
+            # Build row data
+            row_data = {
+                "Grantors": combined_grantors,
+                "Rec. No": result.get('instrument_number', ''),
+                "Grantees": combined_grantees,
+                "Type of Instrument": result.get('document_type', ''),
+                "Legal Descriptions": result.get('legal_description', ''),
+                "MI% Grantee": "",  # Empty for manual entry
+                "MI% Grantor": "",  # Empty for manual entry
+                "Examiner Notes": result.get('notes', '')
+            }
+            
+            excel_data.append(row_data)
         
         # Create DataFrame
         df = pd.DataFrame(excel_data)

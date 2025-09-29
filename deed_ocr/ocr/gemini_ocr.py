@@ -127,7 +127,7 @@ class GeminiOCREngine:
                 error_info = self._handle_api_error(e, operation_func.__name__)
                 
                 if attempt < self.max_retries and error_info["retry_recommended"]:
-                    delay = self.retry_delay * (4 ** attempt)  # Exponential backoff
+                    delay = self.retry_delay * (3 ** attempt)  # Exponential backoff
                     logger.warning(f"Gemini API attempt {attempt + 1} failed: {error_info['error_message']}. "
                                  f"Retrying in {delay} seconds...")
                     time.sleep(delay)
