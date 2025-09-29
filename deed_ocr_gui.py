@@ -356,7 +356,7 @@ class DeedOCRGUI:
         csv_export_frame.pack(fill=tk.X, pady=(5,0))
         
         self.export_csv_var = tk.BooleanVar()
-        csv_checkbox = tk.Checkbutton(csv_export_frame, text="Export to CSV (semicolon-separated):", 
+        csv_checkbox = tk.Checkbutton(csv_export_frame, text="Export to CSV (line break-separated):", 
                                      variable=self.export_csv_var, command=self.toggle_csv_export)
         csv_checkbox.pack(side=tk.LEFT)
         
