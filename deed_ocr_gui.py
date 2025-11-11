@@ -294,7 +294,7 @@ class DeedOCRGUI:
         self.filter_doc_types_var = tk.StringVar(value="none")
         filter_combo = ttk.Combobox(filter_inner_frame, textvariable=self.filter_doc_types_var, 
                                    values=[
-                                       ("list_doc", "Legal Documents only (Deeds, Orders,Stiplulation, etc.)"),
+                                       ("Conveyance_docs", "Legal Documents only (Deeds, Orders,Stiplulation, etc.)"),
                                        ("ogls", "Oil & Gas Leases only"),
                                        ("both", "Both Legal Docs and OGLs")
                                    ], state="readonly", width=35)
@@ -305,7 +305,7 @@ class DeedOCRGUI:
             "Oil & Gas Leases only", 
             "Both Legal Docs and OGLs"
         ]
-        filter_values = ["list_doc", "ogls", "both"]
+        filter_values = ["Conveyance_docs", "ogls", "both"]
         
         filter_combo = ttk.Combobox(filter_inner_frame, values=filter_options, state="readonly", width=35)
         filter_combo.current(0)  # Set default to first option
@@ -598,8 +598,8 @@ Auto-Loading Settings:
 Features:
 - PDF Processing: Extract legal descriptions from deed PDFs
 - Weld County Search: Search recorder's database for records
-  * NEW: Can now download PDFs directly from search results
-  * NEW: Export search results to Excel (.xlsx) or CSV format
+  * Can now download PDFs directly from search results
+  * Export search results to Excel (.xlsx) or CSV format
   * Excel format matches "weld county search.csv" template structure
   * Check "Download PDFs from search results" and select a download directory
 - Stage 3 Tracking: Track mineral interest ownership changes through time
@@ -844,22 +844,22 @@ Tips:
                 
                 if process.returncode == 0:
                     if callback:
-                        callback("✅ Command completed successfully!")
+                        callback("Command completed successfully!")
                     else:
-                        self.log_output("✅ Command completed successfully!")
+                        self.log_output("Command completed successfully!")
                     self.status_var.set("Ready")
                 else:
                     if callback:
-                        callback(f"❌ Command failed with exit code {process.returncode}")
+                        callback(f"Command failed with exit code {process.returncode}")
                     else:
-                        self.log_output(f"❌ Command failed with exit code {process.returncode}")
+                        self.log_output(f"Command failed with exit code {process.returncode}")
                     self.status_var.set("Error")
                     
             except Exception as e:
                 if callback:
-                    callback(f"❌ Error running command: {str(e)}")
+                    callback(f"Error running command: {str(e)}")
                 else:
-                    self.log_output(f"❌ Error running command: {str(e)}")
+                    self.log_output(f"Error running command: {str(e)}")
                 self.status_var.set("Error")
                 
         thread = threading.Thread(target=run)
@@ -919,7 +919,7 @@ Tips:
             cmd.extend(["--counties-json-path", self.counties_var.get().strip()])
             
         self.status_var.set("Processing PDFs...")
-        self.log_output(f"🚀 Starting PDF processing...")
+        self.log_output(f"Starting PDF processing...")
         self.log_output(f"Command: {' '.join(cmd)}")
         self.log_output("=" * 50)
         
@@ -997,9 +997,9 @@ Tips:
             cmd.extend(["--filter-doc-types", filter_option])
             
         self.status_var.set("Searching Weld County records...")
-        self.log_search_results(f"🔍 Starting Weld County search...")
+        self.log_search_results(f"Starting Weld County search...")
         if filter_option != "none":
-            self.log_search_results(f"📋 Document type filtering: {filter_option}")
+            self.log_search_results(f"Document type filtering: {filter_option}")
         self.log_search_results(f"Command: {' '.join(cmd)}")
         self.log_search_results("=" * 50)
         
@@ -1104,7 +1104,7 @@ Tips:
             
         self.status_var.set("Running Stage 3 mineral tracking...")
         self.stage3_progress_var.set("Starting mineral interest tracking...")
-        self.log_stage3_output(f"🚀 Starting Stage 3 mineral interest tracking...")
+        self.log_stage3_output(f"Starting Stage 3 mineral interest tracking...")
         self.log_stage3_output(f"Input file: {input_path}")
         self.log_stage3_output(f"Output directory: {output_path}")
         if self.stage3_export_csv_var.get() and self.stage3_csv_export_var.get().strip():

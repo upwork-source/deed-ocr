@@ -399,36 +399,36 @@ def process(
         if stage_2:
             # Stage-2 only works with folders, not single files
             if not input_path.is_dir():
-                click.echo("❌ Error: --stage-2 requires a folder input, not a single PDF file!", err=True)
+                click.echo("Error: --stage-2 requires a folder input, not a single PDF file!", err=True)
                 raise click.ClickException("Stage-2 mode requires folder input")
             
             # Force high-accuracy mode for stage-2
             if not high_accuracy:
-                click.echo("🎯 Stage-2 mode: Automatically enabling high-accuracy mode")
+                click.echo("Stage-2 mode: Automatically enabling high-accuracy mode")
                 high_accuracy = True
             
             # Force separate folders for stage-2
             if not separate_folders:
-                click.echo("📂 Stage-2 mode: Automatically enabling separate folders")
+                click.echo("Stage-2 mode: Automatically enabling separate folders")
                 separate_folders = True
             
             # Force Gemini engine for stage-2 (most reliable)
             if ocr_engine != "gemini":
-                click.echo(f"🤖 Stage-2 mode: Switching from {ocr_engine} to gemini engine")
+                click.echo(f"Stage-2 mode: Switching from {ocr_engine} to gemini engine")
                 ocr_engine = "gemini"
             
-            click.echo("🚀 STAGE-2 PROCESSING MODE ENABLED")
-            click.echo("   • High-accuracy mode: ON")
-            click.echo("   • Separate folders: ON")
-            click.echo("   • Engine: Gemini")
-            click.echo("   • Will create Index_Output.xlsx and doc_texts/ folder")
+            click.echo("STAGE-2 PROCESSING MODE ENABLED")
+            click.echo("   - High-accuracy mode: ON")
+            click.echo("   - Separate folders: ON")
+            click.echo("   - Engine: Gemini")
+            click.echo("   - Will create Index_Output.xlsx and doc_texts/ folder")
             click.echo("=" * 50)
 
         # Find PDF files to process
         pdf_files = find_pdf_files(input_path, recursive)
         
         if not pdf_files:
-            click.echo("❌ No PDF files found in the specified input path!", err=True)
+            click.echo("No PDF files found in the specified input path!", err=True)
             raise click.ClickException("No PDF files found")
         
         # Validate OCR engine requirements
@@ -443,7 +443,7 @@ def process(
                 vision_creds_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
             
             if not vision_creds_path:
-                click.echo("❌ Error: Google Cloud Vision credentials required for vision-gemini engine!", err=True)
+                click.echo("Error: Google Cloud Vision credentials required for vision-gemini engine!", err=True)
                 click.echo("   Either use --vision-credentials /path/to/service-account.json", err=True)
                 click.echo("   Or set GOOGLE_APPLICATION_CREDENTIALS environment variable", err=True)
                 raise click.ClickException("Missing required Vision credentials")
@@ -451,15 +451,15 @@ def process(
             vision_creds_path = str(vision_credentials) if vision_credentials else None
         
         # Display processing summary
-        click.echo(f"🏠 Found {len(pdf_files)} PDF file(s) to process")
-        click.echo(f"📊 OCR Engine: {ocr_engine}")
+        click.echo(f"Found {len(pdf_files)} PDF file(s) to process")
+        click.echo(f"OCR Engine: {ocr_engine}")
         if ocr_engine == "gemini" or ocr_engine == "vision-gemini":
-            click.echo(f"🤖 Gemini Model: {model}")
+            click.echo(f"Gemini Model: {model}")
         if ocr_engine == "vision-gemini":
-            click.echo(f"🔧 Vision Credentials: {vision_creds_path}")
-        click.echo(f"📁 Output Directory: {out_dir}")
-        click.echo(f"🖼️  Image Resolution: {dpi} DPI")
-        click.echo(f"🎯 High Accuracy: {'enabled' if high_accuracy else 'disabled (default)'}")
+            click.echo(f"Vision Credentials: {vision_creds_path}")
+        click.echo(f"Output Directory: {out_dir}")
+        click.echo(f"Image Resolution: {dpi} DPI")
+        click.echo(f"High Accuracy: {'enabled' if high_accuracy else 'disabled (default)'}")
         
         # TRS validation info
         # Check for environment variables if not provided via CLI and show source
@@ -487,36 +487,36 @@ def process(
         
         # Validate paths and show warnings for missing files
         if trs_code_complete_path and not trs_code_complete_path.exists():
-            click.echo(f"⚠️  Warning: TRS_CODE_COMPLETE file not found: {trs_code_complete_path}", err=True)
+            click.echo(f"Warning: TRS_CODE_COMPLETE file not found: {trs_code_complete_path}", err=True)
             trs_code_complete_path = None
             
         if trs_code_without_path and not trs_code_without_path.exists():
-            click.echo(f"⚠️  Warning: TRS_CODE_WITHOUT file not found: {trs_code_without_path}", err=True)
+            click.echo(f"Warning: TRS_CODE_WITHOUT file not found: {trs_code_without_path}", err=True)
             trs_code_without_path = None
             
         if counties_json_path and not counties_json_path.exists():
-            click.echo(f"⚠️  Warning: Counties JSON file not found: {counties_json_path}", err=True)
+            click.echo(f"Warning: Counties JSON file not found: {counties_json_path}", err=True)
             click.echo(f"   TRS validation will use built-in county mapping", err=True)
             counties_json_path = None
             
         enable_trs_validation = not disable_trs_validation and (trs_code_complete_path or trs_code_without_path or counties_json_path)
         if enable_trs_validation:
-            click.echo(f"🗺️  TRS Validation: enabled")
+            click.echo(f"TRS Validation: enabled")
             if trs_code_complete_path:
-                click.echo(f"    📊 TRS_CODE_COMPLETE: {trs_code_complete_path}{trs_complete_source}")
+                click.echo(f"    TRS_CODE_COMPLETE: {trs_code_complete_path}{trs_complete_source}")
             if trs_code_without_path:
-                click.echo(f"    📋 TRS_CODE_WITHOUT: {trs_code_without_path}{trs_without_source}")
+                click.echo(f"    TRS_CODE_WITHOUT: {trs_code_without_path}{trs_without_source}")
             if counties_json_path:
-                click.echo(f"    🏛️  Counties file: {counties_json_path}{counties_source}")
+                click.echo(f"    Counties file: {counties_json_path}{counties_source}")
         else:
-            click.echo(f"🗺️  TRS Validation: disabled")
+            click.echo(f"TRS Validation: disabled")
         
         if input_path.is_dir():
-            click.echo(f"🔍 Recursive search: {'enabled' if recursive else 'disabled'}")
-            click.echo(f"📂 Separate folders: {'enabled' if separate_folders else 'disabled'}")
+            click.echo(f"Recursive search: {'enabled' if recursive else 'disabled'}")
+            click.echo(f"Separate folders: {'enabled' if separate_folders else 'disabled'}")
         
         if post_process != "none":
-            click.echo(f"⚙️  Post-processing: {post_process}")
+            click.echo(f"Post-processing: {post_process}")
         
         click.echo("=" * 70)
         
@@ -528,7 +528,7 @@ def process(
         if ocr_engine == "gemini" and len(pdf_files) > 1:
             # Only create shared workflow for multiple files to avoid reloading TRS dictionaries
             try:
-                click.echo(f"🔧 Initializing workflow (loading TRS dictionaries once for {len(pdf_files)} files)...")
+                click.echo(f"Initializing workflow (loading TRS dictionaries once for {len(pdf_files)} files)...")
                 gemini_workflow = SimplifiedDeedOCRWorkflow(
                     api_key=api_key,
                     model=model,
@@ -541,16 +541,16 @@ def process(
                     enable_trs_validation=enable_trs_validation
                 )
                 if enable_trs_validation and gemini_workflow.trs_validator:
-                    click.echo(f"    ✅ TRS validator loaded successfully")
-                click.echo(f"    ✅ Workflow initialized - TRS dictionaries loaded once for batch processing")
+                    click.echo(f"    TRS validator loaded successfully")
+                click.echo(f"    Workflow initialized - TRS dictionaries loaded once for batch processing")
             except Exception as e:
-                click.echo(f"    ⚠️  Failed to initialize shared workflow: {str(e)}", err=True)
-                click.echo(f"    📝 Will create individual workflows for each PDF", err=True)
+                click.echo(f"    Failed to initialize shared workflow: {str(e)}", err=True)
+                click.echo(f"    Will create individual workflows for each PDF", err=True)
                 gemini_workflow = None
         
         # Process each PDF file
         for i, pdf_file in enumerate(pdf_files, 1):
-            click.echo(f"\n📄 Processing {i}/{len(pdf_files)}: {pdf_file.name}")
+            click.echo(f"\nProcessing {i}/{len(pdf_files)}: {pdf_file.name}")
             
             try:
                 # Determine output directory for this PDF
@@ -583,7 +583,7 @@ def process(
                             enable_trs_validation=enable_trs_validation
                         )
                     # Display results for Gemini workflow
-                    click.echo(f"    ✅ Success: {result.total_pages} pages, {len(result.all_legal_descriptions)} legal descriptions")
+                    click.echo(f"    Success: {result.total_pages} pages, {len(result.all_legal_descriptions)} legal descriptions")
                     
                 elif ocr_engine == "vision-gemini":
                     result = process_deed_pdf_vision_gemini(
@@ -595,8 +595,8 @@ def process(
                     )
                     # Display results for Vision + Gemini workflow
                     legal_desc_count = len(result.gemini_structured_result.get("legal_description_block", []))
-                    click.echo(f"    ✅ Success: {result.total_pages} pages, {legal_desc_count} legal descriptions")
-                    click.echo(f"    📝 Text extracted: {len(result.combined_full_text)} characters")
+                    click.echo(f"    Success: {result.total_pages} pages, {legal_desc_count} legal descriptions")
+                    click.echo(f"    Text extracted: {len(result.combined_full_text)} characters")
                     
                 else:
                     # TODO: Implement other OCR engines
@@ -604,11 +604,11 @@ def process(
                 
                 # TODO: Apply post-processing if requested
                 if post_process == "regex":
-                    click.echo("    ⚠️  Regex post-processing not yet implemented")
+                    click.echo("    Regex post-processing not yet implemented")
                 elif post_process == "nlp":
-                    click.echo("    ⚠️  NLP post-processing not yet implemented")
+                    click.echo("    NLP post-processing not yet implemented")
                 
-                click.echo(f"    💾 Saved to: {pdf_output_dir}")
+                click.echo(f"    Saved to: {pdf_output_dir}")
                 
                 successful_count += 1
                 
@@ -618,13 +618,13 @@ def process(
                 
                 # Provide helpful error messages for common issues
                 if "404" in error_str and "model" in error_str:
-                    click.echo(f"    ❌ Model Error: The model '{model}' was not found or is not supported.", err=True)
-                    click.echo(f"    💡 Try using a different model like 'gemini-2.5-pro' with --model option", err=True)
+                    click.echo(f"    Model Error: The model '{model}' was not found or is not supported.", err=True)
+                    click.echo(f"    Try using a different model like 'gemini-2.5-pro' with --model option", err=True)
                 elif "authentication" in error_str or "unauthorized" in error_str or "api key" in error_str:
-                    click.echo(f"    ❌ Authentication Error: Invalid API key or authentication failed.", err=True)
-                    click.echo(f"    💡 Check your GOOGLE_AI_API_KEY or use --api-key option", err=True)
+                    click.echo(f"    Authentication Error: Invalid API key or authentication failed.", err=True)
+                    click.echo(f"    Check your GOOGLE_AI_API_KEY or use --api-key option", err=True)
                 else:
-                    click.echo(f"    ❌ Failed: {str(e)}", err=True)
+                    click.echo(f"    Failed: {str(e)}", err=True)
                 
                 if verbose:
                     import traceback
@@ -632,17 +632,17 @@ def process(
                 
                 if not continue_on_error:
                     if "404" in error_str and "model" in error_str:
-                        click.echo(f"\n💥 Model '{model}' not found. Try a different model with --model option.", err=True)
+                        click.echo(f"\nModel '{model}' not found. Try a different model with --model option.", err=True)
                     else:
-                        click.echo(f"\n💥 Stopping due to error. Use --continue-on-error to process remaining files.", err=True)
+                        click.echo(f"\nStopping due to error. Use --continue-on-error to process remaining files.", err=True)
                     raise click.ClickException(f"Processing failed for {pdf_file.name}")
                 else:
-                    click.echo(f"    ⏭️  Continuing with remaining files...")
+                    click.echo(f"    Continuing with remaining files...")
         
         # Stage-2 post-processing
         if stage_2 and successful_count > 0:
             click.echo("\n" + "=" * 70)
-            click.echo("🚀 STAGE-2 POST-PROCESSING")
+            click.echo("STAGE-2 POST-PROCESSING")
             click.echo("=" * 70)
             
             try:
@@ -650,7 +650,7 @@ def process(
                 from deed_ocr.utils.excel_converter import combine_excel_files_to_index, collect_and_rename_text_files
                 
                 # Create Index_Output.xlsx
-                click.echo("📊 Creating Index_Output.xlsx...")
+                click.echo("Creating Index_Output.xlsx...")
                 index_output_path = out_dir / "Index_Output.xlsx"
                 instruction_csv_path = Path(__file__).resolve().parent.parent / "instruction.csv"
                 
@@ -659,37 +659,37 @@ def process(
                     output_index_path=index_output_path,
                     instruction_csv_path=instruction_csv_path if instruction_csv_path.exists() else None
                 )
-                click.echo(f"    ✅ Index_Output.xlsx created: {index_output_path}")
+                click.echo(f"    Index_Output.xlsx created: {index_output_path}")
                 
                 # Create doc_texts subfolder
-                click.echo("📝 Creating doc_texts/ folder...")
+                click.echo("Creating doc_texts/ folder...")
                 doc_texts_dir = out_dir / "doc_texts"
                 
                 collect_and_rename_text_files(
                     results_dir=out_dir,
                     doc_texts_dir=doc_texts_dir
                 )
-                click.echo(f"    ✅ doc_texts/ folder created: {doc_texts_dir}")
+                click.echo(f"    doc_texts/ folder created: {doc_texts_dir}")
                 
-                click.echo("\n🎉 Stage-2 post-processing completed successfully!")
+                click.echo("\nStage-2 post-processing completed successfully!")
                 
             except Exception as e:
-                click.echo(f"    ❌ Error during stage-2 post-processing: {str(e)}", err=True)
+                click.echo(f"    Error during stage-2 post-processing: {str(e)}", err=True)
                 if verbose:
                     import traceback
                     traceback.print_exc()
 
         # Final summary
         click.echo("\n" + "=" * 70)
-        click.echo("🎯 BATCH PROCESSING COMPLETED!")
+        click.echo("BATCH PROCESSING COMPLETED!")
         click.echo("=" * 70)
         
-        click.echo(f"📊 Total files found: {len(pdf_files)}")
-        click.echo(f"✅ Successfully processed: {successful_count}")
+        click.echo(f"Total files found: {len(pdf_files)}")
+        click.echo(f"Successfully processed: {successful_count}")
         if failed_count > 0:
-            click.echo(f"❌ Failed: {failed_count}")
+            click.echo(f"Failed: {failed_count}")
         
-        click.echo(f"\n💾 All results saved to: {out_dir.absolute()}")
+        click.echo(f"\nAll results saved to: {out_dir.absolute()}")
         
         if successful_count > 0:
             click.echo("\nFiles created per PDF:")
@@ -719,14 +719,14 @@ def process(
         
         # TODO: Support additional output formats
         if output_format != "json":
-            click.echo(f"⚠️  Output format '{output_format}' not yet implemented (defaulting to JSON)")
+            click.echo(f"Output format '{output_format}' not yet implemented (defaulting to JSON)")
         
         if failed_count > 0:
             raise click.ClickException(f"Some files failed to process ({failed_count}/{len(pdf_files)})")
         
     except Exception as e:
         if "Some files failed" not in str(e):
-            click.echo(f"\n❌ Error: {str(e)}", err=True)
+            click.echo(f"\nError: {str(e)}", err=True)
             if verbose:
                 import traceback
                 traceback.print_exc()
@@ -797,9 +797,9 @@ def process(
 )
 @click.option(
     "--filter-doc-types",
-    type=click.Choice(["none", "list_doc", "ogls", "both"]),
+    type=click.Choice(["none", "Conveyance_docs", "ogls", "both"]),
     default="none",
-    help="Filter results by document types: 'list_doc' (deeds and legal docs), 'ogls' (oil & gas leases), 'both' (list_doc + ogls), 'none' (no filtering)",
+    help="Filter results by document types: 'Conveyance_docs' (deeds and legal docs), 'ogls' (oil & gas leases), 'both' (Conveyance_docs + ogls), 'none' (no filtering)",
 )
 @click.option(
     "--excel-output",
@@ -903,25 +903,25 @@ def weld_search(
         )
     
     if verbose:
-        click.echo("🔍 Searching Weld County records...")
+        click.echo("Searching Weld County records...")
         click.echo(f"Search parameters: {search_params}")
     
     try:
         # Perform the search with filtering
         if verbose and filter_doc_types != "none":
-            click.echo(f"🔍 Document type filtering enabled: {filter_doc_types}")
+            click.echo(f"Document type filtering enabled: {filter_doc_types}")
         
         results = search_weld_records(search_params, jsessionid, page, 
                                     fetch_detailed_grantees=True, 
                                     filter_doc_types=filter_doc_types)
         
         if verbose:
-            click.echo(f"✅ Found {len(results)} results")
+            click.echo(f"Found {len(results)} results")
         
         # Download PDFs if requested
         if download_pdfs and results:
             if verbose:
-                click.echo(f"📁 Downloading PDFs to: {download_pdfs}")
+                click.echo(f"Downloading PDFs to: {download_pdfs}")
             
             from deed_ocr.utils.weld_search import WeldCountySearcher
             
@@ -939,16 +939,16 @@ def weld_search(
             )
             
             if verbose:
-                click.echo(f"📄 Downloaded {len(downloaded_files)} PDFs:")
+                click.echo(f"Downloaded {len(downloaded_files)} PDFs:")
                 for file_path in downloaded_files:
-                    click.echo(f"    ✅ {file_path}")
+                    click.echo(f"    {file_path}")
         
         # Output results
         if output:
             output.parent.mkdir(parents=True, exist_ok=True)
             with open(output, 'w', encoding='utf-8') as f:
                 json.dump(results, f, indent=2)
-            click.echo(f"💾 Results saved to: {output}")
+            click.echo(f"Results saved to: {output}")
         else:
             # Print to console
             if results:
@@ -961,22 +961,22 @@ def weld_search(
             from deed_ocr.utils.excel_export import export_weld_results_to_excel
             try:
                 excel_path = export_weld_results_to_excel(results, excel_output, include_download_links=True)
-                click.echo(f"📊 Excel export saved to: {excel_path}")
+                click.echo(f"Excel export saved to: {excel_path}")
             except Exception as e:
-                click.echo(f"⚠️  Excel export failed: {e}")
+                click.echo(f"Excel export failed: {e}")
         
         # Export to CSV if requested
         if csv_output and results:
             from deed_ocr.utils.excel_export import export_csv_format
             try:
                 csv_path = export_csv_format(results, csv_output)
-                click.echo(f"📋 CSV export saved to: {csv_path}")
+                click.echo(f"CSV export saved to: {csv_path}")
             except Exception as e:
-                click.echo(f"⚠️  CSV export failed: {e}")
+                click.echo(f"CSV export failed: {e}")
         
         # Summary
         if verbose and results:
-            click.echo(f"\n📊 Search Summary:")
+            click.echo(f"\nSearch Summary:")
             doc_types = {}
             for result in results:
                 doc_type = result.get('document_type', 'Unknown')

@@ -45,6 +45,7 @@ from deed_ocr.utils.weld_search import WeldCountySearcher, WeldCountySearchError
 from deed_ocr.utils.list_docs import list_doc  # Import document type filter list
 from deed_ocr.ocr.gemini_ocr import create_gemini_ocr_engine, GeminiOCRError
 from deed_ocr.workflow import process_deed_pdf_simple
+from deed_ocr.database import OwnershipDatabase  # Import database module
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -992,15 +993,15 @@ class MineralInterestTracker:
         
         return csv_path
     
-    def search_by_reception_number(self, reception_number: str) -> List[str]:
+    def search_by_reception_number(self, reception_number: str) -> Tuple[List[str], Optional[str]]:
         """
-        Search for a document by reception number and extract grantor names.
+        Search for a document by reception number and extract grantor names and recording date.
         
         Args:
             reception_number: Reception/instrument number to search for
             
         Returns:
-            List of grantor names found in the document
+            Tuple of (List of grantor names, recording_date_full or recording_date)
         """
         try:
             logger.info(f"Searching for reception number: {reception_number}")
@@ -1013,24 +1014,33 @@ class MineralInterestTracker:
             
             if not results:
                 logger.warning(f"No results found for reception number: {reception_number}")
-                return []
+                return [], None
             
-            # Extract all unique grantor names
+            # Extract all unique grantor names and recording date
             grantor_names = set()
+            recording_date = None
+            
             for result in results:
+                # Extract grantor names
                 grantors = result.get('grantors', [])
                 for grantor in grantors:
                     if grantor and grantor.strip():
                         grantor_names.add(grantor.strip())
+                
+                # Get recording date from the first result (prefer full date with time)
+                if not recording_date:
+                    recording_date = result.get('recording_date_full') or result.get('recording_date')
             
             grantor_list = list(grantor_names)
             logger.info(f"Found {len(grantor_list)} grantor(s) for reception {reception_number}: {grantor_list}")
+            if recording_date:
+                logger.info(f"📅 Recording date for reception {reception_number}: {recording_date}")
             
-            return grantor_list
+            return grantor_list, recording_date
             
         except Exception as e:
             logger.error(f"Error searching for reception number {reception_number}: {str(e)}")
-            return []
+            return [], None
     
     def track_mineral_interests(self, initial_data: Dict[str, Any], output_dir: Path) -> Dict[str, Any]:
         """
@@ -1046,17 +1056,28 @@ class MineralInterestTracker:
         """
         output_dir.mkdir(parents=True, exist_ok=True)
         
-        # Step 1: Get actual grantor names from reception number
+        # Step 1: Get actual grantor names and recording date from reception number
         reception_number = initial_data.get("reception_number")
         if not reception_number:
             raise ValueError("reception_number is required in initial data")
         
         logger.info(f"Step 1: Looking up grantor names for reception number: {reception_number}")
-        grantor_names = self.search_by_reception_number(reception_number)
+        grantor_names, reception_recording_date = self.search_by_reception_number(reception_number)
         if not grantor_names:
             raise ValueError(f"No grantor names found for reception number: {reception_number}")
         
         logger.info(f"Found initial grantors: {grantor_names}")
+        
+        # Use the recording date from Weld County if Document_Date is not provided in CSV
+        document_date = initial_data.get("Document_Date")
+        if not document_date and reception_recording_date:
+            document_date = reception_recording_date
+            initial_data["Document_Date"] = document_date  # Update initial_data with fetched date
+            logger.info(f"📅 Document_Date not provided in CSV - using recording date from Weld County: {document_date}")
+        elif document_date:
+            logger.info(f"📅 Using Document_Date from CSV: {document_date}")
+        else:
+            logger.warning(f"⚠️  No Document_Date available - will search ALL historical records (no date filter)")
         
         # Initialize target property for analysis (shared across all grantors)
         target_property = {
@@ -2513,6 +2534,10 @@ def main():
     parser.add_argument('--regenerate-only', action='store_true', 
                        help='Only regenerate final outputs using existing PDFs and analysis files. '
                             'Skip downloading new PDFs or running AI analysis if files already exist.')
+    parser.add_argument('--use-database', action='store_true',
+                       help='Enable ownership database tracking. Syncs results to database after processing.')
+    parser.add_argument('--db-dir', default='./ownership_database',
+                       help='Database directory for ownership tracking (default: ./ownership_database)')
     
     args = parser.parse_args()
     
@@ -2616,6 +2641,60 @@ def main():
             except Exception as e:
                 logger.error(f"Error exporting CSV: {str(e)}")
                 print(f"⚠️  Failed to export CSV: {str(e)}")
+        
+        # Sync to ownership database if requested
+        if args.use_database:
+            try:
+                print(f"\n{'='*80}")
+                print(f"SYNCING TO OWNERSHIP DATABASE")
+                print(f"{'='*80}")
+                db = OwnershipDatabase(args.db_dir)
+                
+                # Get all grantor result directories to sync
+                output_path = Path(args.output_dir)
+                grantor_dirs = []
+                
+                # Find all GRANTOR_* directories
+                for item in output_path.glob("GRANTOR_*"):
+                    if item.is_dir():
+                        grantor_dirs.append(item)
+                
+                # If no GRANTOR directories, look for PROPERTY_* directories (multi-property mode)
+                if not grantor_dirs:
+                    for property_dir in output_path.glob("PROPERTY_*"):
+                        if property_dir.is_dir():
+                            for grantor_dir in property_dir.glob("GRANTOR_*"):
+                                if grantor_dir.is_dir():
+                                    grantor_dirs.append(grantor_dir)
+                
+                if not grantor_dirs:
+                    # Fallback: sync from the output directory itself
+                    grantor_dirs = [output_path]
+                
+                print(f"Found {len(grantor_dirs)} result directories to sync")
+                
+                for i, grantor_dir in enumerate(grantor_dirs, 1):
+                    print(f"\n[{i}/{len(grantor_dirs)}] Syncing: {grantor_dir.name}")
+                    try:
+                        db.sync_from_stage3_results(grantor_dir)
+                        print(f"  ✅ Synced successfully")
+                    except Exception as sync_error:
+                        print(f"  ⚠️  Sync failed: {sync_error}")
+                        logger.warning(f"Failed to sync {grantor_dir}: {sync_error}")
+                
+                # Show database stats
+                stats = db.get_stats()
+                print(f"\n📊 DATABASE UPDATED:")
+                print(f"  Total Owners: {stats['total_owners']}")
+                print(f"  Total Properties: {stats['total_properties']}")
+                print(f"  Database Location: {stats['database_location']}")
+                print(f"\n💡 Query database with:")
+                print(f"   python query_ownership_db.py --stats")
+                print(f"   python query_ownership_db.py --owner \"OWNER NAME\"")
+                print(f"   python query_ownership_db.py --property \"5N-66W-23-NW\"")
+            except Exception as e:
+                logger.error(f"Error syncing to database: {str(e)}")
+                print(f"⚠️  Failed to sync to database: {str(e)}")
         
     except KeyboardInterrupt:
         print("\n⚠️  Process interrupted by user")

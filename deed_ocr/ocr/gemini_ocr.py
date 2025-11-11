@@ -1189,7 +1189,8 @@ Output Format:
    "grantees": [
       {{
          "name": "<grantee name ,if found grantee name from document is similar to one of list EXPECTED GRANTEES(like first, middle, last name), use the same name format(upper case,position of first, middle, last name) from expected grantees, for example : if one of expected grantees is "ADAM C HONE" and found in document as "Hone Adam C" then use "ADAM C HONE" as grantee names>",
-         "interest_received": "<percentage(if fraction, convert to percentage) received,number only>"
+         "interest_received": "<percentage(if fraction, convert to percentage) received,number only>",
+         "join_as_tenants": "<true/false, if grantee joins as tenants in common/joint tenants>"
       }}
    ],
    "conveyance_analysis": {{

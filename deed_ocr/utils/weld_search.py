@@ -554,7 +554,7 @@ class WeldCountySearcher:
             results: List of search results to filter
             filter_type: Type of filtering to apply:
                 - "none": No filtering (return all results)
-                - "list_doc": Filter to include only legal documents (deeds, orders, etc.)
+                - "Conveyance_docs": Filter to include only legal documents (deeds, orders, etc.)
                 - "ogls": Filter to include only Oil & Gas Leases
                 - "both": Include both legal documents and OGLs
                 
@@ -570,7 +570,7 @@ class WeldCountySearcher:
             
             # Determine which document types to include
             allowed_doc_types = []
-            if filter_type == "list_doc":
+            if filter_type == "Conveyance_docs":
                 allowed_doc_types = [doc_type.upper() for doc_type in list_doc]
             elif filter_type == "ogls":
                 allowed_doc_types = [doc_type.upper() for doc_type in OGLs]
@@ -608,7 +608,7 @@ def search_weld_records(search_params: Dict[str, Any],
         jsessionid: Optional session ID (will use environment variable if not provided)
         page: Page number for results (default: 1)
         fetch_detailed_grantees: If True, fetch additional grantees from document detail pages
-        filter_doc_types: Filter results by document types ("none", "list_doc", "ogls", "both")
+        filter_doc_types: Filter results by document types ("none", "Conveyance_docs", "ogls", "both")
         
     Returns:
         List of dictionaries containing search result data
@@ -624,7 +624,7 @@ def search_weld_records(search_params: Dict[str, Any],
             "field_GrantorID-holderInput": "WICKSTROM DONALD L",
             "field_GrantorID-holderValue": "WICKSTROM DONALD L",
             "field_RecordingDateID_DOT_StartDate": "12/12/2002"
-        }, fetch_detailed_grantees=True, filter_doc_types="list_doc")
+        }, fetch_detailed_grantees=True, filter_doc_types="Conveyance_docs")
     """
     searcher = WeldCountySearcher(jsessionid)
     results = searcher.search(search_params, page, fetch_detailed_grantees)
