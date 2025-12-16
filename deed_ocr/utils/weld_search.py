@@ -27,7 +27,7 @@ class WeldCountySearcher:
     A class to handle searches against the Weld County Recorder's office database.
     """
     
-    BASE_URL = "https://weldrecorder.weldgov.com"
+    BASE_URL = "https://recording.weld.gov"
     SEARCH_URL = f"{BASE_URL}/web/searchPost/DOCSEARCH524S12"
     RESULTS_URL = f"{BASE_URL}/web/searchResults/DOCSEARCH524S12"
     
